@@ -13,6 +13,7 @@ from database import init_db, create_user, get_user_from_email, get_active_journ
 from nutrition_rules import assess_plan
 from planner import GOALS, generate_plan, protein_reference_weight_kg
 from progress import assess_progress
+from routes_food import food_bp
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -117,6 +118,7 @@ def detect_image_extension(photo):
 
 init_db()
 init_auth(app)
+app.register_blueprint(food_bp)
 
 
 @app.after_request
