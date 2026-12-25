@@ -11,6 +11,28 @@ def get_db_connection():
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
+# Columns added for v1.1.0. Every default keeps a v1.0.0 row meaning what it meant before.
+PHASE_1_COLUMNS = {
+    "users": {
+        "track_macros": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "plan_journeys": {
+        "goal": "TEXT NOT NULL DEFAULT 'lose'",
+    },
+    "user_plans": {
+        "goal": "TEXT NOT NULL DEFAULT 'lose'",
+        "lifts_weights": "INTEGER NOT NULL DEFAULT 0",
+        "body_fat_percent": "REAL",
+        "bmr_formula": "TEXT NOT NULL DEFAULT 'mifflin_st_jeor'",
+        "nutrition_mode": "TEXT NOT NULL DEFAULT 'guided'",
+        "custom_protein_g_per_kg": "REAL",
+        "custom_fat_percent": "REAL",
+        "daily_surplus": "REAL NOT NULL DEFAULT 0",
+        "estimated_weight_change_kg_per_week": "REAL NOT NULL DEFAULT 0",
+        "safety_checks": "TEXT",
+    },
+}
+
 def init_db():
     connection = get_db_connection()
     cursor = connection.cursor()
@@ -443,6 +465,14 @@ def init_db():
         WHERE journey_id IS NULL
     """)
 
+    for table, new_columns in PHASE_1_COLUMNS.items():
+        existing_columns = {
+            row[1] for row in cursor.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for column, definition in new_columns.items():
+            if column not in existing_columns:
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
     connection.commit()
     connection.close()
 
@@ -472,6 +502,31 @@ def get_user_from_email(email):
     connection.close()
 
     return user
+
+def get_user_preferences(user_id):
+    connection = get_db_connection()
+
+    try:
+        row = connection.execute(
+            "SELECT track_macros FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+    finally:
+        connection.close()
+
+    return {"track_macros": bool(row["track_macros"]) if row else False}
+
+def set_track_macros(user_id, value):
+    connection = get_db_connection()
+
+    try:
+        connection.execute(
+            "UPDATE users SET track_macros = ? WHERE id = ?",
+            (1 if value else 0, user_id)
+        )
+        connection.commit()
+    finally:
+        connection.close()
 
 def create_journey(user_id, initial_weight_kg, target_weight_kg):
     connection = get_db_connection()
@@ -536,7 +591,7 @@ def archive_active_journey(user_id):
 
     return archived_rows
 
-def start_new_journey(user_id, initial_weight_kg, target_weight_kg, input_data, plan_result, start_date=None):
+def start_new_journey(user_id, initial_weight_kg, target_weight_kg, input_data, plan_result, start_date=None, goal="lose"):
     connection = get_db_connection()
     cursor = connection.cursor()
 
@@ -557,11 +612,12 @@ def start_new_journey(user_id, initial_weight_kg, target_weight_kg, input_data, 
             INSERT INTO plan_journeys (
                 user_id,
                 initial_weight_kg,
-                target_weight_kg
+                target_weight_kg,
+                goal
             )
-            VALUES (?, ?, ?)
+            VALUES (?, ?, ?, ?)
             """,
-            (user_id, initial_weight_kg, target_weight_kg)
+            (user_id, initial_weight_kg, target_weight_kg, goal)
         )
 
         journey_id = cursor.lastrowid
@@ -671,6 +727,7 @@ def get_plans_by_journey(user_id, journey_id):
 
 def _insert_user_plan(cursor, user_id, journey_id, input_data, plan_result):
     alternative_plan_json = json.dumps(plan_result.get("alternative_plan"))
+    checks = plan_result.get("checks")
 
     cursor.execute(
         """
@@ -703,9 +760,20 @@ def _insert_user_plan(cursor, user_id, journey_id, input_data, plan_result):
             carbs_g,
             fat_g,
             alternative_plan,
-            warning
+            warning,
+            goal,
+            lifts_weights,
+            body_fat_percent,
+            bmr_formula,
+            nutrition_mode,
+            custom_protein_g_per_kg,
+            custom_fat_percent,
+            daily_surplus,
+            estimated_weight_change_kg_per_week,
+            safety_checks
         )
         VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?, ?, ?, ?
@@ -740,7 +808,17 @@ def _insert_user_plan(cursor, user_id, journey_id, input_data, plan_result):
             plan_result["carbs_g"],
             plan_result["fat_g"],
             alternative_plan_json,
-            plan_result.get("warning")
+            plan_result.get("warning"),
+            plan_result["goal"],
+            1 if plan_result["lifts_weights"] else 0,
+            plan_result["body_fat_percent"],
+            plan_result["bmr_formula"],
+            plan_result["nutrition_mode"],
+            plan_result["custom_protein_g_per_kg"],
+            plan_result["custom_fat_percent"],
+            plan_result["daily_surplus"],
+            plan_result["estimated_weight_change_kg_per_week"],
+            json.dumps(checks) if checks else None
         )
     )
 
