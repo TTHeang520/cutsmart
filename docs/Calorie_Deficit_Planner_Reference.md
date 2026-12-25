@@ -6,7 +6,7 @@ This document records the calculation rules, assumptions, and references used by
 
 The goal is to make sure the backend logic is not random. Every major calculation should have a clear reason and, where possible, a supporting reference.
 
-CutSmart version 1 focuses on weight loss planning. It gives estimated guidance only and should not be treated as medical advice.
+CutSmart version 1 focuses on weight loss planning. Version 1.1 adds maintenance, bulking and custom macros (see **Version 1.1 Rules**). It gives estimated guidance only and should not be treated as medical advice.
 
 ## Version 1 Scope
 
@@ -349,6 +349,148 @@ requested_target_calories < safety_floor
 
 Response should warn that the requested timeline would make daily calories too low and return a safer recommended timeline.
 
+## Version 1.1 Rules
+
+Version 1.1.0 adds two goals, custom macros and warnings. The Version 1 rules above still
+describe the weight-loss goal, except that protein now uses the reference weight below.
+The calculations are in `backend/planner.py`, the warnings in `backend/nutrition_rules.py`
+and the progress check in `backend/progress.py`.
+
+### Goals
+
+| | lose | maintain | bulk |
+| --- | --- | --- | --- |
+| Target weight | below current | stays at current | above current |
+| Calorie change | deficit (Version 1 rules) | none | surplus |
+| Target calories | maintenance - diet_deficit | maintenance | maintenance + surplus |
+| Diet / exercise split | by strategy | none | none |
+| Timeline | estimated | ongoing | estimated |
+
+New optional inputs: `goal`, `lifts_weights`, `body_fat_percent`, `nutrition_mode`,
+`custom_protein_g_per_kg`, `custom_fat_percent`. Without them the plan is a guided
+weight-loss plan, as in Version 1.
+
+### BMR With Body Fat
+
+When the user gives a body-fat percentage (accepted 3-60 %), CutSmart uses Katch-McArdle:
+
+```text
+BMR = 370 + 21.6 * weight_kg * (1 - body_fat_percent / 100)
+```
+
+It is based on lean mass, so it can suit people whose muscle or fat is far from average.
+Without body fat, Mifflin-St Jeor is used. The limits only catch typing mistakes.
+
+### Bulk Surplus
+
+```text
+steady_surplus  = min(500, 10 % of maintenance_calories)
+fastest_surplus = min(500, 20 % of maintenance_calories)
+```
+
+Reason: about 10-20 % above maintenance is the range suggested for gaining muscle with
+little fat (Iraki 2019). A share of maintenance suits small and large people better than a
+fixed number: 500 kcal is about 28 % of an 1800 kcal maintenance. The 500 kcal cap is a
+CutSmart safety choice.
+
+If the user gives a timeline:
+
+```text
+required_surplus = gain_kg * 7700 / (desired_timeline_weeks * 7)
+```
+
+- `required_surplus <= fastest_surplus`: accepted, and that surplus is used (at least 1 kcal).
+- Otherwise the steady surplus is used, and the fastest surplus is offered as the faster
+  option when it is higher than the steady one.
+
+The timeline is `gain_kg * 7700 / surplus / 7` weeks, never shown as less than 1.
+The 7700 kcal per kg rule is a simplification and tends to overestimate long-term change,
+because energy use adapts as weight changes (Hall & Chow 2013). Timelines are estimates.
+
+### Protein Reference Weight
+
+```text
+current BMI below 30     -> current weight
+current BMI 30 or above  -> 25 * height_m * height_m   (the weight at BMI 25)
+```
+
+Reason: multiplying g/kg by a high body weight gives unrealistic amounts (150 kg at
+1.6 g/kg is 240 g a day). Evidence on the best reference weight is not settled, so this is a
+cautious design choice. It applies to guided and custom protein, and to every goal.
+
+### Guided Macros
+
+Protein in g per kg of reference weight:
+
+| Goal | Does not lift weights | Lifts weights |
+| --- | --- | --- |
+| lose | 1.2 | 1.6 |
+| maintain | 1.2 | 1.6 |
+| bulk | 1.6 | 1.8 |
+
+Reasons: 1.2 is the lower end of the 1.2-1.6 g/kg studied for weight management (Leidy 2015).
+Muscle gain from extra protein levels off around 1.6 g/kg (Morton 2018), and 1.4-2.0 g/kg is
+recommended for people who train (ISSN 2017).
+
+Fat is 25 % of target calories, inside the 20-35 % healthy range (AMDR, IOM 2005).
+Carbohydrate is what remains, at 4 kcal per gram.
+
+### Custom Macros
+
+The user chooses protein (0.5-4.0 g per kg of reference weight) and fat (10-70 % of
+calories); carbohydrate is what remains. These wide limits only catch typing mistakes, and
+the checks below warn about unusual values. Custom macros never change the calorie target
+and cannot bypass a hard limit. Protein and fat that add up to more than the calorie target
+are refused, because no carbohydrate amount could make the plan add up.
+
+### Hard Limits (Red)
+
+CutSmart refuses these plans:
+
+| Limit | Reason |
+| --- | --- |
+| Age below 18 | the formulas and BMI categories are for adults |
+| Weight-loss target below BMI 18.5 | underweight range |
+| Target calories below 1200 (female) or 1500 (male) | lower end of guideline diet prescriptions |
+| Deficit above 1000 kcal a day | about 0.9 kg a week, the upper end of gradual weight loss |
+| Surplus above 500 kcal a day | never produced, because the surplus is capped |
+
+The calorie floor also applies to maintenance and bulking.
+
+### Warnings (Yellow)
+
+CutSmart saves these plans and shows a message. BMI and macro limits are compared using exact
+values, so a BMI of 18.48 is below the 18.5 limit even though it is shown as 18.5:
+
+| Code | When | Reason |
+| --- | --- | --- |
+| `protein_low` | protein below 0.8 g/kg | recommended daily allowance (IOM 2005) |
+| `protein_high` | protein above 2.5 g/kg | design choice; there is no official upper limit, and higher intakes are studied only in trained people |
+| `fat_low` | fat below 20 % of calories | lower end of the AMDR |
+| `fat_high` | fat above 35 % of calories | upper end of the AMDR |
+| `carbs_very_low` | carbohydrate below 10 % of calories | design choice; training may feel harder |
+| `bulk_rate_fast` | gain above 0.5 % of body weight a week | about 0.25-0.5 % a week suits a lean bulk (Iraki 2019) |
+| `target_bmi_high` | bulk target at BMI 30 or above | obese range |
+| `underweight` | maintain or bulk target below BMI 18.5 | underweight range; allowed because staying level or gaining does not make it worse, but advice is sensible |
+| `fast_loss` | loss above 1 % of body weight a week | 0.5-1 % a week helps keep muscle (Helms 2014) |
+
+### Progress Check
+
+CutSmart fits a straight line (least squares) through the journey's weights from the last
+28 days and turns the slope into kg and % of the latest weight per week. A line uses every
+entry, so one unusual day (water, a large meal) matters less than when comparing two days.
+It needs at least two entries spanning at least 14 days; shorter periods are mostly daily
+fluctuation.
+
+| Goal | Too fast | Off track | On track |
+| --- | --- | --- | --- |
+| lose | loss above 1 % a week | any gain | otherwise |
+| maintain | - | change above 0.5 % a week, either way | otherwise |
+| bulk | gain above 0.5 % a week | any loss | otherwise |
+
+The lose and bulk limits match the warnings above. The 28 days, 14 days and the 0.5 %
+maintenance limit are design choices. The check only shows a message; it never changes a plan.
+
 ## References
 
 ### BMI
@@ -404,6 +546,31 @@ Dietary Guidelines for Americans / Acceptable Macronutrient Distribution Range
 https://www.dietaryguidelines.gov/
 
 Used to support the idea that calorie plans should also consider carbohydrates, protein, and fat.
+
+### Version 1.1 Sources
+
+Checked on 2026-12-25 unless noted.
+
+- **Protein for people who train (1.4-2.0 g/kg):** ISSN position stand, 2017.
+  https://pubmed.ncbi.nlm.nih.gov/28642676/
+- **Protein and muscle gain (levels off near 1.6 g/kg):** Morton et al., 2018.
+  https://pubmed.ncbi.nlm.nih.gov/28698222/
+- **Protein in weight management (1.2-1.6 g/kg):** Leidy et al., 2015.
+  https://pubmed.ncbi.nlm.nih.gov/25926512/
+- **Rate of loss that helps keep muscle (0.5-1 % a week):** Helms et al., 2014.
+  https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4033492/
+- **Bulking surplus and rate of gain:** Iraki et al., 2019.
+  https://pubmed.ncbi.nlm.nih.gov/31247944/
+- **Protein allowance (0.8 g/kg) and fat range (20-35 %):** Institute of Medicine, Dietary
+  Reference Intakes, 2005. https://nap.edu/read/10490
+- **Limits of the 7700 kcal per kg rule:** Hall & Chow, 2013.
+  https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3859816/
+- **Calorie floor (1200-1500 kcal for women, 1500-1800 for men):** guideline table.
+  https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5819889/
+- **500-1000 kcal daily deficit:** NHLBI evidence report, 1998 (NCBI Bookshelf NBK2008;
+  exact wording not re-checked). https://www.ncbi.nlm.nih.gov/books/NBK2008/
+
+Mifflin-St Jeor and Katch-McArdle are standard predictive equations.
 
 ## Limitations
 

@@ -9,8 +9,10 @@ from datetime import date, datetime, time, timedelta, timezone
 from flask import Flask, request, send_from_directory, g, make_response
 from auth import init_auth, issue_session, COOKIE_NAME, SESSION_SECONDS
 from database import get_db_connection
-from database import init_db, create_user, get_user_from_email, get_active_journey, start_new_journey, save_user_plan, get_latest_user_plan, save_weight_log, get_weight_history, get_weight_by_date, get_latest_weight, get_weight_entry, get_journey_start_date, update_weight_log, delete_weight_log, save_food_log, get_food_history, get_food_logs_by_date, update_food_log, delete_food_log, save_exercise_log, get_exercise_history, get_exercise_logs_by_date, update_exercise_log, delete_exercise_log, get_user_journeys, get_journey_for_user, get_plans_by_journey, get_food_entry, update_food_photo_path, get_daily_activity
-from planner import generate_plan
+from database import init_db, create_user, get_user_from_email, get_active_journey, start_new_journey, save_user_plan, get_latest_user_plan, save_weight_log, get_weight_history, get_weight_by_date, get_latest_weight, get_weight_entry, get_journey_start_date, update_weight_log, delete_weight_log, save_food_log, get_food_history, get_food_logs_by_date, update_food_log, delete_food_log, save_exercise_log, get_exercise_history, get_exercise_logs_by_date, update_exercise_log, delete_exercise_log, get_user_journeys, get_journey_for_user, get_plans_by_journey, get_food_entry, update_food_photo_path, get_daily_activity, get_user_preferences, set_track_macros
+from nutrition_rules import assess_plan
+from planner import GOALS, generate_plan, protein_reference_weight_kg
+from progress import assess_progress
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -359,15 +361,23 @@ def latest_allowed_date():
 FUTURE_DATE_MESSAGE = "You can't log entries for a future date"
 
 
-PLAN_REQUIRED_FIELDS = [
-    "age",
-    "gender",
-    "height_cm",
-    "current_weight_kg",
-    "target_weight_kg",
-    "daily_activity_level",
-    "strategy"
-]
+PLAN_REQUIRED_FIELDS = ["age", "gender", "height_cm", "current_weight_kg", "daily_activity_level"]
+
+# Extra required fields and the matching message for each goal.
+GOAL_REQUIRED_FIELDS = {
+    "lose": (
+        ["target_weight_kg", "strategy"],
+        "Age, gender, height, current weight, target weight, daily activity level, and strategy are required"
+    ),
+    "maintain": (
+        [],
+        "Age, gender, height, current weight, and daily activity level are required"
+    ),
+    "bulk": (
+        ["target_weight_kg"],
+        "Age, gender, height, current weight, target weight, and daily activity level are required"
+    ),
+}
 
 VALID_DAILY_ACTIVITY_LEVELS = [
     "mostly_sitting",
@@ -386,7 +396,66 @@ PLAN_NUMBER_LIMITS = {
     "desired_timeline_weeks": (1, 520, "Desired timeline must be between 1 and 520 weeks"),
 }
 
+BODY_FAT_LIMITS = (3, 60, "Body fat must be between 3 and 60 %")
+CUSTOM_MACRO_LIMITS = {
+    "custom_protein_g_per_kg": (0.5, 4, "Protein must be between 0.5 and 4 g per kg"),
+    "custom_fat_percent": (10, 70, "Fat must be between 10 and 70 % of calories"),
+}
+
 MIN_TARGET_BMI = 18.5
+
+
+def number_in_range(value, minimum, maximum):
+    """Return value as a float, or None if it is not a number inside the limits."""
+    # bool is a subclass of int, so reject it explicitly.
+    if isinstance(value, bool):
+        return None
+
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    # NaN fails both comparisons, so it is rejected here too.
+    return number if minimum <= number <= maximum else None
+
+
+def validate_nutrition_options(data):
+    """Validate the optional v1.1.0 fields. Missing or null fields get their defaults."""
+    lifts_weights = data.get("lifts_weights")
+    if lifts_weights is None:
+        lifts_weights = False
+    elif not isinstance(lifts_weights, bool):
+        return None, "Lifts weights must be true or false"
+
+    body_fat_percent = None
+    if data.get("body_fat_percent") not in ("", None):
+        minimum, maximum, message = BODY_FAT_LIMITS
+        body_fat_percent = number_in_range(data["body_fat_percent"], minimum, maximum)
+        if body_fat_percent is None:
+            return None, message
+
+    nutrition_mode = data.get("nutrition_mode")
+    if nutrition_mode is None:
+        nutrition_mode = "guided"
+    elif nutrition_mode not in ("guided", "custom"):
+        return None, "Invalid nutrition mode"
+
+    clean = {
+        "lifts_weights": lifts_weights,
+        "body_fat_percent": body_fat_percent,
+        "nutrition_mode": nutrition_mode,
+        "custom_protein_g_per_kg": None,
+        "custom_fat_percent": None,
+    }
+
+    if nutrition_mode == "custom":
+        for field, (minimum, maximum, message) in CUSTOM_MACRO_LIMITS.items():
+            clean[field] = number_in_range(data.get(field), minimum, maximum)
+            if clean[field] is None:
+                return None, message
+
+    return clean, None
 
 
 def validate_plan_input(data):
@@ -394,9 +463,17 @@ def validate_plan_input(data):
     if not isinstance(data, dict):
         return None, "Request body must be a JSON object"
 
-    for field in PLAN_REQUIRED_FIELDS:
+    goal = data.get("goal")
+    if goal is None:
+        goal = "lose"
+    elif goal not in GOALS:
+        return None, "Invalid goal"
+
+    goal_fields, required_message = GOAL_REQUIRED_FIELDS[goal]
+
+    for field in PLAN_REQUIRED_FIELDS + goal_fields:
         if field not in data or data[field] in ("", None):
-            return None, "Age, gender, height, current weight, target weight, daily activity level, and strategy are required"
+            return None, required_message
 
     if data["gender"] not in ["male", "female"]:
         return None, "Invalid gender"
@@ -404,19 +481,30 @@ def validate_plan_input(data):
     if data["daily_activity_level"] not in VALID_DAILY_ACTIVITY_LEVELS:
         return None, "Invalid daily activity level"
 
-    if data["strategy"] not in ["diet", "exercise", "balanced"]:
+    if goal == "lose" and data["strategy"] not in ["diet", "exercise", "balanced"]:
         return None, "Invalid strategy"
 
+    options, error = validate_nutrition_options(data)
+    if error:
+        return None, error
+
     clean = {
+        "goal": goal,
         "gender": data["gender"],
         "daily_activity_level": data["daily_activity_level"],
-        "strategy": data["strategy"],
+        # Only a weight-loss plan splits its calories between diet and exercise.
+        "strategy": data["strategy"] if goal == "lose" else "balanced",
         "desired_timeline_weeks": None,
+        **options,
     }
 
-    number_fields = ["age", "height_cm", "current_weight_kg", "target_weight_kg"]
+    number_fields = ["age", "height_cm", "current_weight_kg"]
 
-    if data.get("desired_timeline_weeks") not in ("", None):
+    # Maintenance has no target or timeline, so leftover form values are ignored.
+    if goal != "maintain":
+        number_fields.append("target_weight_kg")
+
+    if goal != "maintain" and data.get("desired_timeline_weeks") not in ("", None):
         number_fields.append("desired_timeline_weeks")
 
     for field in number_fields:
@@ -438,6 +526,15 @@ def validate_plan_input(data):
             return None, message
 
         clean[field] = number
+
+    if goal == "maintain":
+        clean["target_weight_kg"] = clean["current_weight_kg"]
+        return clean, None
+
+    if goal == "bulk":
+        if clean["target_weight_kg"] <= clean["current_weight_kg"]:
+            return None, "Target weight must be higher than current weight for a bulking plan"
+        return clean, None
 
     if clean["target_weight_kg"] >= clean["current_weight_kg"]:
         return None, "Target weight must be lower than current weight for a weight-loss plan"
@@ -462,12 +559,57 @@ def plan_failure_message(plan_input, plan_option):
     if plan_option == "fastest_safe":
         return "A faster option is not available for this plan"
 
+    if plan_input["goal"] != "lose":
+        return (
+            "Your estimated daily energy use is below CutSmart's minimum safe intake, so it "
+            "cannot create this plan for you. Try a more active daily activity level, or "
+            "speak to a health professional for advice."
+        )
+
     # Validated input only fails when there is no room for a safe calorie deficit.
     return (
         "Your estimated daily energy use is already close to CutSmart's minimum safe "
         "intake, so it cannot create a safe calorie deficit for you. Try a more active "
         "daily activity level, or speak to a health professional for advice."
     )
+
+
+def custom_macros_exceed_target(clean, plan_result):
+    if clean["nutrition_mode"] != "custom":
+        return False
+
+    target_calories = plan_result["target_calories"]
+    protein_g = clean["custom_protein_g_per_kg"] * plan_result["protein_reference_weight_kg"]
+    fat_calories = target_calories * clean["custom_fat_percent"] / 100
+    return protein_g * 4 + fat_calories > target_calories
+
+
+def build_plan(clean, plan_option):
+    """Return (plan with its safety checks, None), or (None, error_message)."""
+    plan_result = generate_plan({**clean, "plan_option": plan_option})
+
+    if plan_result is None:
+        return None, plan_failure_message(clean, plan_option)
+
+    if custom_macros_exceed_target(clean, plan_result):
+        return None, "Protein and fat add up to more than your daily calorie target. Lower one of them."
+
+    return {**plan_result, "checks": assess_plan(clean, plan_result)}, None
+
+
+def plan_row_to_dict(row):
+    """Turn a stored user_plans row into the plan shape the API returns."""
+    plan = dict(row)
+    alternative_plan = plan["alternative_plan"]
+    safety_checks = plan.pop("safety_checks")
+
+    plan["alternative_plan"] = json.loads(alternative_plan) if alternative_plan else None
+    plan["checks"] = json.loads(safety_checks) if safety_checks else []
+    plan["lifts_weights"] = bool(plan["lifts_weights"])
+    plan["protein_reference_weight_kg"] = protein_reference_weight_kg(
+        plan["current_weight_kg"], plan["height_cm"]
+    )
+    return plan
 
 
 @app.route("/api/plan", methods=["POST"])
@@ -482,12 +624,12 @@ def plan():
         }, 400
 
     plan_option = data.get("plan_option", "steady")
-    plan_result = generate_plan({**clean, "plan_option": plan_option})
+    plan_result, error = build_plan(clean, plan_option)
 
-    if plan_result is None:
+    if error:
         return {
             "success": False,
-            "message": plan_failure_message(clean, plan_option)
+            "message": error
         }, 400
 
     return {
@@ -556,18 +698,24 @@ def save_plan():
         is_faster = isinstance(client_plan, dict) and client_plan.get("timeline_status") == "fastest_safe"
         plan_option = "fastest_safe" if is_faster else "steady"
 
-    plan_result = generate_plan({**clean_input, "plan_option": plan_option})
+    plan_result, error = build_plan(clean_input, plan_option)
 
-    if plan_result is None:
+    if error:
         return {
             "success": False,
-            "message": plan_failure_message(clean_input, plan_option)
+            "message": error
         }, 400
 
     journey = get_active_journey(user_id)
 
     if journey is None:
         mode = "new"
+
+    if mode == "update" and clean_input["goal"] != journey["goal"]:
+        return {
+            "success": False,
+            "message": "Changing your goal starts a new journey. Choose Start new journey instead."
+        }, 400
 
     try:
         if mode == "new":
@@ -577,7 +725,8 @@ def save_plan():
                 clean_input["target_weight_kg"],
                 clean_input,
                 plan_result,
-                start_date
+                start_date,
+                goal=clean_input["goal"]
             )
             journey_id = result["journey"]["id"]
             plan_id = result["plan_id"]
@@ -615,15 +764,10 @@ def latest_plan(user_id):
             "message": "No saved plan found"
         }, 404
 
-    plan_data = dict(plan)
-
-    if plan_data["alternative_plan"] is not None:
-        plan_data["alternative_plan"] = json.loads(plan_data["alternative_plan"])
-
     return {
         "success": True,
         "message": "Latest plan fetched successfully",
-        "plan": plan_data
+        "plan": plan_row_to_dict(plan)
     }
 
 
@@ -653,23 +797,11 @@ def plans_by_journey(user_id, journey_id):
 
     plans = get_plans_by_journey(user_id, journey_id)
 
-    plan_list = []
-
-    for plan in plans:
-        plan_data = dict(plan)
-
-        if plan_data["alternative_plan"]:
-            plan_data["alternative_plan"] = json.loads(
-                plan_data["alternative_plan"]
-            )
-
-        plan_list.append(plan_data)
-
     return {
         "success": True,
         "message": "Journey plans fetched successfully",
         "journey": dict(journey),
-        "plans": plan_list
+        "plans": [plan_row_to_dict(plan) for plan in plans]
     }
 
 
@@ -693,6 +825,65 @@ def journey_weight_history(user_id, journey_id):
         "message": "Journey weight history fetched successfully",
         "journey": dict(journey),
         "weights": [dict(row) for row in history]
+    }
+
+
+@app.route("/api/users/<int:user_id>/preferences", methods=["GET"])
+def user_preferences(user_id):
+    return {
+        "success": True,
+        "preferences": get_user_preferences(user_id)
+    }
+
+
+@app.route("/api/users/<int:user_id>/preferences", methods=["PUT"])
+def update_user_preferences(user_id):
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return {
+            "success": False,
+            "message": "Request body must be a JSON object"
+        }, 400
+
+    if not isinstance(data.get("track_macros"), bool):
+        return {
+            "success": False,
+            "message": "Track macros must be true or false"
+        }, 400
+
+    set_track_macros(user_id, data["track_macros"])
+
+    return {
+        "success": True,
+        "preferences": get_user_preferences(user_id)
+    }
+
+
+PROGRESS_WINDOW_DAYS = 28
+
+
+@app.route("/api/progress/<int:user_id>", methods=["GET"])
+def progress_check(user_id):
+    journey = get_active_journey(user_id)
+
+    if journey is None:
+        return {
+            "success": False,
+            "message": "No active journey"
+        }, 404
+
+    window_start = datetime.now(timezone.utc).date() - timedelta(days=PROGRESS_WINDOW_DAYS)
+    # History is newest first; reversed, so the newest entry of a day comes last.
+    weights = [
+        (date.fromisoformat(row["logged_date"]), row["weight_kg"])
+        for row in reversed(get_weight_history(user_id, journey["id"]))
+        if row["logged_date"] >= window_start.isoformat()
+    ]
+
+    return {
+        "success": True,
+        "progress": assess_progress(journey["goal"], weights)
     }
 
 

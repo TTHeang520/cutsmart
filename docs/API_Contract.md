@@ -2,6 +2,233 @@
 
 This document describes the backend API routes that the frontend should call.
 
+## Version 1.1.0: Goals, Nutrition, Preferences, Progress and Food Lookup
+
+Every new request field is optional, and its default gives the v1.0.0 behaviour, so
+the v1.0.0 frontend keeps working. Existing response fields keep their names and
+meaning. All routes below use the authentication rules in **Authentication**, and
+errors keep the shape `{ "success": false, "message": "..." }`. The reasons behind the
+numbers are in `docs/Calorie_Deficit_Planner_Reference.md`.
+
+One result changed on purpose: at a current BMI of 30 or more, guided protein is based
+on the weight at BMI 25 (`protein_reference_weight_kg`), so protein is lower and
+carbohydrate higher than in v1.0.0. Calories are the same.
+
+### Generate Plan and Save Plan: new input fields
+
+Send these in the body of `POST /api/plan`, or inside `input_data` for
+`POST /api/plans/save`. A field that is missing or `null` gets its default.
+
+| Field | Type | Default | Rule (otherwise 400 with this message) |
+| --- | --- | --- | --- |
+| `goal` | `"lose"`, `"maintain"` or `"bulk"` | `"lose"` | `"Invalid goal"` |
+| `lifts_weights` | boolean | `false` | `"Lifts weights must be true or false"` |
+| `body_fat_percent` | number | `null` | 3-60: `"Body fat must be between 3 and 60 %"` |
+| `nutrition_mode` | `"guided"` or `"custom"` | `"guided"` | `"Invalid nutrition mode"` |
+| `custom_protein_g_per_kg` | number | none | required for `custom`, 0.5-4: `"Protein must be between 0.5 and 4 g per kg"` |
+| `custom_fat_percent` | number | none | required for `custom`, 10-70: `"Fat must be between 10 and 70 % of calories"` |
+
+In `guided` mode the two `custom_` fields are ignored and returned as `null`.
+
+Rules per goal:
+
+| | `lose` | `maintain` | `bulk` |
+| --- | --- | --- | --- |
+| `target_weight_kg` | required, below current weight, BMI at least 18.5 | ignored; returned as the current weight | required, above current weight |
+| `strategy` | required | ignored; returned as `"balanced"` | ignored; returned as `"balanced"` |
+| `desired_timeline_weeks` | optional | ignored; returned as `null` | optional |
+| `plan_option` | `steady`, or `fastest_safe` when offered | `steady` only | `steady`, or `fastest_safe` when offered |
+
+New 400 messages:
+
+- Bulk target not above current weight:
+  `"Target weight must be higher than current weight for a bulking plan"`
+- Custom macros that do not fit:
+  `"Protein and fat add up to more than your daily calorie target. Lower one of them."`
+- Maintain or bulk calories below the 1200 / 1500 kcal floor:
+  `"Your estimated daily energy use is below CutSmart's minimum safe intake, so it cannot create this plan for you. Try a more active daily activity level, or speak to a health professional for advice."`
+- Missing required fields for `maintain`:
+  `"Age, gender, height, current weight, and daily activity level are required"`
+- Missing required fields for `bulk`:
+  `"Age, gender, height, current weight, target weight, and daily activity level are required"`
+
+### Generate Plan and Save Plan: new response fields
+
+Both routes add these fields to `plan`:
+
+| Field | Meaning |
+| --- | --- |
+| `goal`, `lifts_weights`, `body_fat_percent`, `nutrition_mode`, `custom_protein_g_per_kg`, `custom_fat_percent` | the validated input |
+| `bmr_formula` | `"mifflin_st_jeor"`, or `"katch_mcardle"` when body fat was given |
+| `daily_surplus` | kcal per day above maintenance; 0 unless bulking |
+| `estimated_weight_change_kg_per_week` | signed: negative for lose, 0 for maintain, positive for bulk |
+| `protein_reference_weight_kg` | the weight used for g/kg protein |
+| `checks` | list of warnings; `[]` when nothing stands out |
+
+For `maintain` and `bulk`, `daily_deficit`, `diet_deficit`, `exercise_deficit` and
+`estimated_weight_loss_kg_per_week` are 0. For `maintain`, `timeline_status` is
+`"not_applicable"` and `recommended_timeline_weeks` is 0 (show "Ongoing").
+
+A bulk timeline that is too fast returns the steady plan with this alternative (note
+`daily_surplus` instead of `daily_deficit`):
+
+```json
+{
+  "timeline_status": "adjusted",
+  "daily_surplus": 198,
+  "alternative_plan": {
+    "plan_type": "fastest_safe",
+    "daily_surplus": 396,
+    "recommended_timeline_weeks": 14
+  }
+}
+```
+
+Checks never block a plan:
+
+```json
+{
+  "checks": [
+    {
+      "level": "yellow",
+      "code": "protein_high",
+      "message": "Protein is above 2.5 g per kg. That is more than most people need."
+    }
+  ]
+}
+```
+
+Codes: `protein_low`, `protein_high`, `fat_low`, `fat_high`, `carbs_very_low`,
+`bulk_rate_fast`, `target_bmi_high`, `underweight`, `fast_loss`. Show `message` as it is.
+
+### Save Plan: changing goal
+
+A goal belongs to a journey. `mode: "update"` with a goal other than the active
+journey's returns 400:
+`"Changing your goal starts a new journey. Choose Start new journey instead."`
+`mode: "new"` stores the goal on the new journey. The server still recalculates
+everything from `input_data`.
+
+### Latest plan, journey plans and journey history
+
+- `GET /api/plans/latest/<user_id>` and
+  `GET /api/users/<user_id>/journeys/<journey_id>/plans` return all the new plan
+  fields, with `lifts_weights` as a boolean and `checks` as a list.
+- Plans saved before v1.1.0 return `goal: "lose"`, `checks: []` and
+  `estimated_weight_change_kg_per_week: 0`. For those, use
+  `estimated_weight_loss_kg_per_week`, which is still correct.
+- `GET /api/journeys/history/<user_id>` journeys include `goal`.
+
+### Preferences
+
+```text
+GET /api/users/<user_id>/preferences
+PUT /api/users/<user_id>/preferences
+```
+
+PUT body: `{ "user_id": 1, "track_macros": true }`. Both routes return:
+
+```json
+{
+  "success": true,
+  "preferences": { "track_macros": true }
+}
+```
+
+`track_macros` starts as `false`. A value that is not a boolean returns 400
+`"Track macros must be true or false"`.
+
+### Progress check
+
+```text
+GET /api/progress/<user_id>
+```
+
+Compares the active journey's weights from the last 28 days (starting weight included)
+with its goal.
+
+```json
+{
+  "success": true,
+  "progress": {
+    "status": "too_fast",
+    "goal": "bulk",
+    "weekly_change_kg": 0.5,
+    "weekly_change_percent": 0.7,
+    "message": "Your weight is going up by more than 0.5 % a week. Eating a little less can keep the gain leaner."
+  }
+}
+```
+
+`status` is `on_track`, `too_fast`, `off_track` or `not_enough_data`. With fewer than two
+entries, or less than 14 days between the first and last, it is `not_enough_data` and
+both `weekly_` values are `null`. No active journey returns 404 `"No active journey"`.
+
+### Recent foods
+
+```text
+GET /api/foods/recent/<user_id>?q=<optional text>
+```
+
+```json
+{
+  "success": true,
+  "foods": [
+    {
+      "food_name": "Chicken rice",
+      "calories": 600,
+      "protein_g": 30,
+      "carbs_g": 75,
+      "fat_g": 18,
+      "last_logged_date": "2026-12-20"
+    }
+  ]
+}
+```
+
+Up to 20 foods from all of the user's journeys, newest first. Names that differ only in
+capitals or outer spaces count as one food, with the values of its most recent entry.
+`q` keeps names containing that text (capitals ignored); more than 80 characters returns
+400 `"Search text is too long"`.
+
+### Food database search
+
+```text
+GET /api/food-search?q=<text>
+```
+
+```json
+{
+  "success": true,
+  "results": [
+    {
+      "name": "Rolled oats",
+      "brand": null,
+      "serving_label": "100 g",
+      "calories": 379,
+      "protein_g": 13.2,
+      "carbs_g": 67.7,
+      "fat_g": 6.5,
+      "source": "usda",
+      "source_ref": "173904"
+    }
+  ],
+  "sources_failed": [],
+  "cached": false
+}
+```
+
+- `q` is trimmed and must be 2-80 characters, otherwise 400
+  `"Search text must be 2 to 80 characters"`.
+- All values are per 100 g and are estimates, so keep them editable. `brand` and each
+  macro may be `null`; results without calories are left out.
+- `source` is `open_food_facts` or `usda`. Up to 10 results from each, Open Food Facts first.
+- A source that fails or times out is named in `sources_failed`, and the request still
+  returns 200 with the other source's results.
+- Results are cached for 7 days (`cached: true`). Failed results are not cached.
+- Limit: 20 searches per user per 5 minutes, cached ones included. Over it: 429 with
+  `Retry-After` and `"Too many food searches. Try again in a few minutes."`
+
 ## Pre-launch Changes (2026-11-05)
 
 Summary for the frontend; details are in each route's section below.
@@ -262,6 +489,8 @@ balanced
 not_provided
 accepted
 adjusted
+fastest_safe
+not_applicable
 ```
 
 ### For Success Response
@@ -348,7 +577,7 @@ Invalid desired timeline:
 
 ### Planner Notes
 
-- Version 1 focuses on weight loss only.
+- Version 1.1.0 adds the `maintain` and `bulk` goals and custom macros. See **Version 1.1.0** at the top of this document.
 - The backend returns BMI together with the calorie plan.
 - The activity multiplier represents normal daily movement outside planned workouts. Planned exercise is returned separately as `exercise_deficit` to avoid double counting.
 - The backend returns BMR and activity multiplier so the frontend can explain how maintenance calories were estimated.
