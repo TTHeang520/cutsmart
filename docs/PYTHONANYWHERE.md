@@ -123,6 +123,52 @@ rm -rf ~/cutsmart/frontend/dist && mkdir -p ~/cutsmart/frontend/dist && unzip -o
 
 Finally press **Reload** on the Web tab. User data in `~/cutsmart-data` is not affected.
 
+## Food search (USDA key and allowlist check)
+
+Food search asks two free databases: Open Food Facts (no key) and USDA FoodData Central
+(free key). If one of them fails, the search still shows results from the other.
+
+### Set the USDA key (once)
+
+Without a key the app uses USDA's shared `DEMO_KEY`, which allowed only
+10 searches before blocking for about 14 hours when tested on 2026-12-25. Set your own key.
+
+1. Get a free key at https://fdc.nal.usda.gov/api-key-signup.html (it arrives by email).
+2. **Web** tab → click the **WSGI configuration file** link and add the two marked lines, with your key:
+
+   ```python
+   import os  # add
+   import sys
+   os.environ["USDA_API_KEY"] = "<your key>"  # add
+   sys.path.insert(0, "/home/<you>/cutsmart/backend")
+   from pythonanywhere_wsgi import application
+   ```
+
+3. Save and press **Reload**. The key lives only in this file; never put it on GitHub.
+
+### Check that PythonAnywhere can reach both databases
+
+Free accounts can only reach websites on PythonAnywhere's allowlist. After `git pull`, before
+pressing **Reload**, run this in a Bash console (it does not touch the database):
+
+```bash
+cd ~/cutsmart/backend && python3 -c "
+import food_lookup as f
+for name, url, parse in f.SOURCES:
+    try:
+        print(name, 'OK,', len(parse(f._fetch_json(url('banana'), {'User-Agent': f.USER_AGENT}))), 'foods')
+    except Exception as error:
+        print(name, 'FAILED:', error)
+"
+```
+
+- `OK` for both: nothing else to do.
+- `403 Forbidden` or a proxy error: that site is not on the allowlist
+  (https://www.pythonanywhere.com/whitelist/). Search keeps working with the other database;
+  you can ask PythonAnywhere support to add the site.
+- `429` for `usda`: the shared `DEMO_KEY` is used up. The console does not see the key from the
+  WSGI file, so this does not mean your own key is wrong.
+
 ## Every month (free plan)
 
 The free web app stops after one month unless extended. Log in → **Web** tab → press the
