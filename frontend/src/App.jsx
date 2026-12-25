@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -17,6 +18,8 @@ import JourneyOverview from "./pages/JourneyOverview";
 import SimplePlaceholder from "./pages/SimplePlaceholder";
 import "./App.css";
 
+const UiPreview = import.meta.env.DEV ? lazy(() => import("./pages/UiPreview")) : null;
+
 
 function App() {
   return (
@@ -27,6 +30,7 @@ function App() {
         <Route path="/register" element={<Register />} />
       </Route>
       <Route element={<AppLayout />}>
+        {import.meta.env.DEV && <Route path="/ui-preview" element={<Suspense fallback={<p>Loading preview…</p>}><UiPreview /></Suspense>} />}
         <Route path="/welcome" element={<Welcome />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/plan" element={<Plan />} />

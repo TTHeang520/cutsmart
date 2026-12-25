@@ -6208,18 +6208,6 @@ button:disabled {
 }
 
 /* Fixed shared bottom navigation spacing. */
-.app-layout {
-  padding-bottom: calc(132px + env(safe-area-inset-bottom));
-}
-
-.app-content {
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
-}
-
-.app-bottom-nav {
-  bottom: calc(24px + env(safe-area-inset-bottom));
-}
-
 /* Open issues #6 and #7: keep feedback visible and make phone layouts action-first. */
 .app-log-alert {
   position: fixed;
@@ -7479,132 +7467,6 @@ button:disabled {
 }
 
 /* Mobile-first app shell and shared bottom navigation. */
-.app-layout {
-  --app-max-width: 1040px;
-  --app-side-padding: clamp(16px, 4vw, 30px);
-  min-height: 100vh;
-  padding:
-    clamp(22px, 4vw, 52px)
-    var(--app-side-padding)
-    calc(116px + env(safe-area-inset-bottom));
-  color: #f8fafc;
-  background:
-    radial-gradient(circle at 18% 10%, rgba(124, 255, 107, 0.12), transparent 25%),
-    radial-gradient(circle at 88% 4%, rgba(59, 130, 246, 0.1), transparent 28%),
-    #05080d;
-}
-
-.app-content {
-  width: 100%;
-  max-width: var(--app-max-width);
-  margin: 0 auto;
-}
-
-.app-layout .dashboard-page,
-.app-layout .plan-page,
-.app-layout .welcome-page,
-.app-layout .tracker-page {
-  min-height: auto;
-  display: block;
-  padding: 0;
-  background: transparent;
-}
-
-.app-layout .premium-dashboard-page {
-  display: block;
-  width: 100%;
-  background: transparent;
-}
-
-.app-layout .dashboard-sidebar,
-.app-layout .daily-dashboard-bottom-nav {
-  display: none;
-}
-
-.app-layout .daily-dashboard-shell,
-.app-layout .plan-shell,
-.app-layout .tracker-shell,
-.app-layout .welcome-card {
-  width: 100%;
-  max-width: var(--app-max-width);
-  margin: 0 auto;
-}
-
-.app-layout .daily-dashboard-shell {
-  min-height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.app-bottom-nav {
-  position: fixed;
-  z-index: 100;
-  left: 50%;
-  right: auto;
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  width: min(calc(100% - 28px), 640px);
-  min-height: 72px;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 26px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.055)),
-    rgba(8, 12, 19, 0.88);
-  box-shadow:
-    0 22px 70px rgba(0, 0, 0, 0.46),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(24px);
-  transform: translateX(-50%);
-}
-
-.app-bottom-nav a {
-  min-width: 0;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 4px;
-  border-radius: 20px;
-  color: rgba(248, 250, 252, 0.58);
-  text-decoration: none;
-  font-weight: 850;
-  transition:
-    color 180ms ease,
-    background 180ms ease,
-    transform 180ms ease;
-}
-
-.app-bottom-nav a:hover {
-  color: rgba(248, 250, 252, 0.9);
-  transform: translateY(-1px);
-}
-
-.app-bottom-nav a.active {
-  color: #7cff6b;
-  background: rgba(124, 255, 107, 0.12);
-}
-
-.app-bottom-nav span {
-  display: grid;
-  place-items: center;
-  font-size: 22px;
-  line-height: 1;
-}
-
-.app-bottom-nav strong {
-  overflow: hidden;
-  max-width: 100%;
-  font-size: 11px;
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .auth-layout {
   min-height: 100vh;
   background: #0b0d12;
@@ -7614,36 +7476,4 @@ button:disabled {
   min-height: 100vh;
 }
 
-@media (max-width: 640px) {
-  .app-layout {
-    --app-side-padding: 14px;
-    padding-top: 18px;
-  }
-
-  .app-bottom-nav {
-    width: min(calc(100% - 18px), 520px);
-    min-height: 68px;
-    border-radius: 24px;
-  }
-
-  .app-bottom-nav span {
-    font-size: 20px;
-  }
-
-  .app-bottom-nav strong {
-    font-size: 10px;
-  }
-}
-
 /* Final fixed-nav override. Keep this after the base app shell so it wins. */
-.app-layout {
-  padding-bottom: calc(132px + env(safe-area-inset-bottom));
-}
-
-.app-content {
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
-}
-
-.app-bottom-nav {
-  bottom: calc(24px + env(safe-area-inset-bottom));
-}
