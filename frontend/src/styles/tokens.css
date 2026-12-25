@@ -1,0 +1,43 @@
+:root {
+  color-scheme: dark;
+  --cs-bg: #0b1013;
+  --cs-surface: #131b1e;
+  --cs-surface-raised: #1a2722;
+  --cs-line: #26352f;
+  --cs-text: #f0f5f2;
+  --cs-text-muted: #9aada7;
+  --cs-text-subtle: #71877a;
+  --cs-accent: #a3ec82;
+  --cs-accent-strong: #b6f299;
+  --cs-on-accent: #0b1013;
+  --cs-carbs: #8bbbbb;
+  --cs-fat: #d6bc85;
+  --cs-warning: #e8c46a;
+  --cs-danger: #f28b82;
+  --cs-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --cs-text-xs: 12px;
+  --cs-text-sm: 14px;
+  --cs-text-md: 16px;
+  --cs-text-lg: 20px;
+  --cs-text-xl: 28px;
+  --cs-text-hero: 56px;
+  --cs-space-1: 4px;
+  --cs-space-2: 8px;
+  --cs-space-3: 12px;
+  --cs-space-4: 16px;
+  --cs-space-5: 24px;
+  --cs-space-6: 32px;
+  --cs-radius-sm: 10px;
+  --cs-radius-md: 16px;
+  --cs-radius-pill: 999px;
+  --cs-motion-fast: 150ms;
+  --cs-motion-normal: 250ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --cs-motion-fast: 0ms; --cs-motion-normal: 0ms; }
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

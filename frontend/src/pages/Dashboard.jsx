@@ -6,7 +6,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import HeroMascot from "../components/HeroMascot";
 import ConfirmStartJourneyModal from "../components/ConfirmStartJourneyModal";
 import WeightLineChart from "../components/WeightLineChart";
-import dashboardMascot from "../assets/companions/dashboard_mascot.png";
+import dashboardMascot from "../assets/companions/dashboard_mascot.webp";
 import { getJourneyTheme } from "../data/journeyThemes";
 import { getWeightStats } from "../utils/weightUtils";
 import { useLatestPlan } from "../utils/latestPlan";

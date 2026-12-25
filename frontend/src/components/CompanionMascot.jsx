@@ -1,4 +1,4 @@
-import plantStage2 from "../assets/companions/plant-stage-2.png";
+import plantStage2 from "../assets/companions/plant-stage-2.webp";
 
 function CompanionMascot({ size = "medium", caption }) {
   return (
