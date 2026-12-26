@@ -15,7 +15,7 @@ export const MIN_TARGET_BMI = 18.5;
 
 export const GOALS = [
   { value: "lose", title: "Lose weight", caption: "Eat a little less than you burn, at a safe pace." },
-  { value: "maintain", title: "Maintain & recomp", caption: "Keep your weight steady while you build better habits." },
+  { value: "maintain", title: "Maintain & recomp", caption: "Keep your weight steady. With strength training, you can slowly swap fat for muscle." },
   { value: "bulk", title: "Build muscle", caption: "Eat a little more than you burn for a slow, lean gain." },
 ];
 

@@ -1,19 +1,22 @@
 # CutSmart Project Handoff
 
 This document is the working context for a new developer or a new AI assistant.
-Last reconciled with source: 2026-11-14, `main` at the v1.0.0 launch (PRs #1-#8).
+Last reconciled with source: 2026-12-26, `main` at `8e4e775` plus the v1.1.0 release
+branch (PRs #1-#16).
 Check `git log` and open GitHub issues first: this is a dated snapshot.
 
 ## 1. Project in One Paragraph
 
-CutSmart is a weight-management web application. A user registers, enters body
-statistics and a target, receives a calorie-deficit plan, and records weight,
-food, and exercise. The app groups those records into **journeys** so a user can
+CutSmart is a weight-management web application. A user registers, picks a goal
+(lose weight, maintain & recomp, or build muscle), enters body statistics, receives a
+calorie plan (a deficit, maintenance or a small surplus), and records weight, food,
+and exercise. The app groups those records into **journeys** so a user can
 update a plan without losing their current history, or deliberately start a new
 journey while keeping their old journey available as history.
 
 **Status: launched (v1.0.0, 2026-11-13)** at https://cutsmart.pythonanywhere.com on
-PythonAnywhere's free plan. Hosting, updates and backups: `docs/PYTHONANYWHERE.md`.
+PythonAnywhere's free plan. **v1.1.0** (goals, macros, food search, installable app, new
+look) is merged into `main` and waiting to be deployed; see `docs/RELEASE_NOTES.md`. Hosting, updates and backups: `docs/PYTHONANYWHERE.md`.
 
 - Frontend: React + Vite (built locally and uploaded; `dist/` is not in Git)
 - Backend: Python + Flask, started by `backend/pythonanywhere_wsgi.py` when hosted
@@ -22,7 +25,7 @@ PythonAnywhere's free plan. Hosting, updates and backups: `docs/PYTHONANYWHERE.m
 
 Locally, the same code runs with `python backend/app.py` + `npm run dev`, using a
 separate local database. A Windows packaging path also exists (`backend/desktop.py`,
-`docs/LOCAL_APP.md`) but has no v1.0.0 download.
+`docs/LOCAL_APP.md`) but has no download.
 
 ## 2. Repository Layout
 
@@ -31,19 +34,27 @@ cutsmart/
 |- backend/
 |  |- app.py                 Flask routes, validation, photo handling
 |  |- database.py            SQLite schema, migrations, database helpers
-|  |- planner.py             Calorie-deficit calculation logic
+|  |- planner.py             Calorie plan for each goal (pure math, no database)
+|  |- nutrition_rules.py     Yellow warnings ("checks") for unusual plans
+|  |- progress.py            Weight-trend check against the goal
+|  |- food_lookup.py         Open Food Facts / USDA search, parsing and 7-day cache
+|  |- routes_food.py         Blueprint: recent foods and food search routes
 |  |- auth.py                Sessions, CSRF, ownership checks, login rate limits
 |  |- config.py              Data directory and production settings
 |  |- pythonanywhere_wsgi.py Hosted entry point (production mode, data dir, proxy)
 |  |- serve.py / desktop.py  Waitress runner / Windows app launcher
-|  |- test_*.py              Backend tests (79 at launch)
+|  |- test_*.py              Backend tests (178 for v1.1.0)
 |  |- requirements.txt       Python dependencies
 |  |- cutsmart_database      Local SQLite database file, ignored by Git
 |  `- uploads/food_photos/   Locally uploaded food photos, ignored by Git
 |- frontend/
+|  |- public/                manifest.webmanifest, sw.js (service worker), icons/
 |  |- src/App.jsx            React routes
 |  |- src/pages/             Screens and API calls
-|  |- src/components/        Reusable UI components
+|  |- src/components/        App shell (SideNav, BottomNav, AppLayout) and page parts
+|  |- src/components/ui/     Shared Card, Button, ProgressBar, StatusBanner, DataState, Dialog, PageHeader
+|  |- src/styles/            tokens.css (--cs-* design tokens) and one CSS file per feature
+|  |- src/utils/             api.js, planRules.js, preferences.js, useServerData.js, date/weight helpers
 |  |- src/data/              Exercise options and plan/journey themes
 |  `- package.json           Node dependencies and scripts
 |- docs/API_Contract.md      Frontend/backend API documentation
@@ -60,7 +71,7 @@ active application unless the team explicitly decides otherwise.
 
 ```text
 Register / login
-    -> create or load a calorie plan
+    -> choose a goal and create or load a calorie plan
     -> save the plan into a journey
     -> log food, exercise, and weight under the active journey
     -> view dashboard, calendar, history, and journey summaries
@@ -74,6 +85,9 @@ There are two different actions, and they must remain different:
 | --- | --- | --- |
 | Update existing plan | Saves another plan row under the current active journey | Weight, food, exercise, and calendar history stay in the same journey |
 | Create new plan / restart | Archives the old active journey and creates a new journey with a new ID and first plan | New journey starts with a new initial-weight entry; old journey logs remain preserved as history |
+
+Each journey has one **goal** (`plan_journeys.goal`). Changing the goal is refused in
+update mode; the user starts a new journey instead.
 
 This is why logs contain `journey_id`: a food, exercise, or weight entry belongs
 to one particular attempt/journey, rather than being mixed with all of the
@@ -99,11 +113,20 @@ user's lifetime activity.
 
 ### Personalised plan calculation
 
-- Inputs include age, gender, height, current and target weight, daily activity
-  level, preferred strategy, and optional desired timeline.
-- `backend/planner.py` calculates BMI, BMR, maintenance calories, calorie target,
-  deficit split, macronutrients, expected weekly loss, timeline and warning.
-- Strategies supported: `diet`, `exercise`, and `balanced`.
+- Inputs: goal (`lose`, `maintain`, `bulk`), `lifts_weights`, age, gender, height,
+  current weight, target weight (lose/bulk), daily activity level, strategy (lose only:
+  `diet`, `exercise`, `balanced`), optional timeline, optional body fat %, and nutrition
+  mode (`guided` or `custom` with own protein g/kg and fat %). Every v1.1.0 field is
+  optional, so v1.0.0 requests still work.
+- `backend/planner.py` calculates BMI, BMR (Mifflin-St Jeor, or Katch-McArdle when body
+  fat is given), maintenance, calorie target, deficit or surplus, macros, expected weekly
+  change and timeline. Bulk surplus: 10 % of maintenance (steady) or 20 % (faster), at
+  most 500 kcal. At BMI 30 or more, guided protein uses the weight at BMI 25.
+- Red limits refuse a plan (age 18-100, 1,200/1,500 kcal floors, deficit at most 1,000,
+  no underweight weight-loss target). `backend/nutrition_rules.py` adds yellow `checks`
+  that warn but allow. Rules and sources: `docs/Calorie_Deficit_Planner_Reference.md`.
+- `frontend/src/utils/planRules.js` repeats the limits, guided protein values and
+  warning texts for early hints. **Change both together**; the server always decides.
 
 ### Plans and journeys
 
@@ -127,12 +150,37 @@ user's lifetime activity.
 - Create, update, delete, and view food entries by date/history.
 - Entries support name, calories, meal type, macros, notes, date and time.
 - Each food record may have one optional image.
-- The database stores a relative text path such as `food_photos/<uuid>.jpg`, not
+- The database stores a relative text path such as `food_photos/<uuid>.webp`, not
   the actual image file.
-- Flask saves image files locally in `backend/uploads/food_photos/`.
+- Flask resizes photos (at most 1280 px), removes metadata, saves them as WebP in
+  `<DATA_DIR>/uploads/food_photos/`.
 - Uploads allow JPG/JPEG, PNG and WebP only, verify image content using Pillow,
   reject files larger than 5 MB, and delete the previous physical image when a
   replacement is uploaded.
+
+### Food search (v1.1.0)
+
+- `GET /api/foods/recent/<user_id>` lists the user's recent foods.
+- `GET /api/food-search?q=` asks Open Food Facts and USDA FoodData Central one after
+  the other (PythonAnywhere web apps can't use threads), with one 5-second deadline per
+  database. Values are per 100 g. Results are cached for 7 days in `food_search_cache`;
+  failed lookups are not cached. Limit: 20 searches per 5 minutes per user. If one
+  database fails, the other's results are still returned (`sources_failed`).
+- USDA needs `USDA_API_KEY`; without it the shared `DEMO_KEY` is used, which runs out
+  after a few searches.
+
+### Preferences and progress (v1.1.0)
+
+- `GET/PUT /api/users/<user_id>/preferences`: `track_macros` (macros optional; off by
+  default). The frontend reads it through `usePreferences()` in `utils/preferences.js`.
+- `GET /api/progress/<user_id>`: compares the last 28 days of weights with the goal
+  (needs 2 entries spanning 14 days).
+
+### Installable app (v1.1.0)
+
+- `frontend/public/manifest.webmanifest`, `sw.js` and `icons/` are served by Flask's
+  `frontend_page()`. The service worker keeps the app shell for offline start and never
+  caches `/api/`. It registers in production builds only.
 
 ### Exercise logging
 
@@ -162,17 +210,18 @@ Main tables:
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Username, unique email and password hash |
-| `plan_journeys` | One weight-management journey: user, initial/target weights, status, start/end timestamps |
-| `user_plans` | Full generated-plan snapshots, linked to user and journey |
+| `users` | Username, unique email, password hash, `track_macros` |
+| `plan_journeys` | One journey: user, goal, initial/target weights, status, start/end timestamps |
+| `user_plans` | Full generated-plan snapshots, linked to user and journey; v1.1.0 adds goal, lifts_weights, body fat, BMR formula, nutrition mode, custom macros, daily surplus, weekly change and safety checks |
 | `weight_logs` | Weight records linked to user and journey; includes `is_initial` |
 | `food_logs` | Food records linked to user and journey; includes `photo_path` |
 | `exercise_logs` | Exercise records linked to user and journey; includes `category` |
 | `auth_sessions` | Hashed session tokens, user ID, CSRF token and expiry; created by auth.py |
-| `auth_limits` | Login/registration attempt counters per hashed IP, 15-minute windows; created by auth.py |
+| `auth_limits` | Login/registration attempt counters per hashed IP (15-minute windows) and food-search counters per user; created by auth.py |
+| `food_search_cache` | Food search results per query, kept 7 days; created by food_lookup.py |
 
 `database.py:init_db()` both creates new tables and runs small migrations for
-older local databases. This matters: do not remove those migration blocks just
+older databases (the v1.1.0 columns are in `PHASE_1_COLUMNS`). This matters: do not remove those migration blocks just
 because a fresh database works. They preserve existing development data after a
 schema change.
 
@@ -191,7 +240,11 @@ High-level route groups:
 | Weight | `POST /api/weights`, `PUT/DELETE /api/weights/<weight_id>`, `GET /api/weights/history/<user_id>`, `GET /api/weights/latest/<user_id>`, `GET /api/weights/<user_id>?date=YYYY-MM-DD` |
 | Food | `POST /api/foods`, `GET /api/foods/<user_id>?date=YYYY-MM-DD`, `PUT/DELETE /api/foods/<food_id>` |
 | Food photos | `POST/DELETE /api/foods/<food_id>/photo`, `GET /api/uploads/<path:photo_path>` |
+| Food search | `GET /api/foods/recent/<user_id>`, `GET /api/food-search?q=` |
 | Exercise | `POST /api/exercises`, `GET /api/exercises/<user_id>?date=YYYY-MM-DD`, `PUT/DELETE /api/exercises/<exercise_id>` |
+| Preferences | `GET/PUT /api/users/<user_id>/preferences` |
+| Progress | `GET /api/progress/<user_id>` |
+| Activity | `GET /api/activity/<user_id>?start=&end=` (per-day totals for dashboard, streak and calendar) |
 | Archived journey data | `GET /api/users/<user_id>/journeys/<journey_id>/weights`, `/foods`, `/exercises` |
 
 Ownership pattern: write/update/delete requests include `user_id`; database
@@ -238,7 +291,9 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-At launch: 79 backend tests, frontend lint and build pass, also in GitHub Actions.
+For v1.1.0: 178 backend tests (about 5-6 minutes locally), frontend lint and build
+pass, also in GitHub Actions. There is no frontend test runner; frontend changes are
+checked in the browser.
 
 ## 8. What Local Storage Means Here
 
@@ -246,13 +301,14 @@ There are two different kinds of local data:
 
 | Storage | Current use | Shared between users/computers? |
 | --- | --- | --- |
-| Browser `localStorage` | Logged-in user object and some cached/fallback plan UI data | No. It belongs to one browser profile on one computer. |
+| Browser `localStorage` | Logged-in user object and a cached copy of the latest plan (`cutsmart_latest_plan_<id>`) | No. It belongs to one browser profile on one computer. |
 | SQLite database file | Actual backend user, journey, plan, food, exercise and weight records | No. It belongs to the computer running Flask. |
 
 The main logs now save to SQLite through Flask. `localStorage` still exists for
 display identity and fallback/cache behaviour. It grants no backend permissions;
-the cookie and server session determine access. Old cached data should be reviewed
-for stale-account display and cleared appropriately before public release.
+the cookie and server session determine access. Logout clears it
+(`clearLocalAccountData()` in `utils/api.js`). Only a 401 logs the user out; any other
+failure keeps the page and the typed entry.
 
 ## 9. Current Limitations
 
@@ -261,10 +317,14 @@ for stale-account display and cleared appropriately before public release.
    so backups are manual (`docs/PYTHONANYWHERE.md`).
 2. **Accounts:** no password reset and no self-service account deletion; both need
    manual database work for now.
-3. **Frontend:** long pages on phones (#7), error messages shown off-screen (#6);
-   profile, reports and settings pages are not built.
-4. **Windows app:** packaging exists but was not re-tested for v1.0.0; no download.
-5. **Scale:** SQLite and local-disk photos suit a small user base. Growing beyond the
+3. **Frontend:** profile and reports pages are not built; Journey History, Journey
+   Overview and Welcome keep the older look. Old `App.css` rules for replaced pages
+   (`.food-log-page`, `.tracker-*`, `.calendar-*`, old plan and dashboard rules) and
+   components such as `HeroMascot` and `ExerciseTrack` may now be unused.
+4. **Windows app:** packaging exists but was not re-tested since v1.0.0; no download.
+5. **Food search:** values are estimates; USDA needs a real key in production; if
+   PythonAnywhere's allowlist blocks one database, search uses the other only.
+6. **Scale:** SQLite and local-disk photos suit a small user base. Growing beyond the
    free plan means a paid PythonAnywhere plan, or Render/PostgreSQL/object storage
    (`docs/HOSTING_SETUP.md`), which would need data migration.
 
@@ -277,18 +337,21 @@ for stale-account display and cleared appropriately before public release.
 | Settings | `CUTSMART_ENV=production`, `CUTSMART_DATA_DIR=~/cutsmart-data`, `CUTSMART_PROXY_HOPS=1` (verified: per-visitor rate limits) |
 | Frontend | Built locally with `scripts/package-frontend.ps1`, unzipped to `~/cutsmart/frontend/dist` |
 | HTTPS | Force HTTPS on (Web tab) |
+| Food search key | `USDA_API_KEY` set in the WSGI file on PythonAnywhere (v1.1.0); never in Git |
 
 Updating: backend-only changes need `git pull`, `pip install`, Reload; frontend
 changes also need a new zip uploaded and unzipped. Back up before every update.
 
 ## 11. Suggested Next Work
 
-1. Frontend issues #6 (visible error messages) and #7 (shorter pages).
-2. Date inputs: `max` = tomorrow on all log forms; Weight Track `min` = journey start.
-3. Password reset and "delete my account" (needs an email service or an admin flow).
-4. Re-test and publish the Windows package if offline use is wanted.
-5. Cleanup: compress mascot images, remove unused components and
-   `frontend_backup/`, shared format helpers, calendar activity dots.
+1. Deploy v1.1.0 (`docs/RELEASE_CHECKLIST.md`), then install it on a real iPhone and
+   Android phone.
+2. Phase 2 (decided 2026-12-25): gym workout logger, a calorie target that adapts as
+   weight changes, body measurements.
+3. Restyle Journey History, Journey Overview and Welcome; remove unused `App.css` rules,
+   components and `frontend_backup/`.
+4. Password reset and "delete my account" (needs an email service or an admin flow).
+5. Date inputs: `max` = tomorrow on all log forms; Weight Track `min` = journey start.
 
 ## 12. Git Notes
 
@@ -390,6 +453,14 @@ a verbatim transcript of every past conversation.
 | Frontend launch fixes | Shared plan loading, weight edit UI, wizard limits, journey confirmation, logout cleanup; PR #4 |
 | Date rules | No future dates, weights not before journey start, rounded-up healthy target; PR #5 |
 | Launch | v1.0.0 live on 2026-11-13 after a clean database reset |
+| Mobile usability | Shorter phone pages, alerts in view (Teck Heang); PR #9, live 2026-12-25 |
+| Goals and safety | Lose / maintain / bulk, guided or custom macros, warnings, preferences, progress; PR #10 |
+| Design foundation | Tokens, shared UI components, sidebar and bottom bar; PR #11 |
+| Food search | Recent foods, Open Food Facts, USDA, cache and limits; PR #12 |
+| Installable app | Manifest, service worker, icons, preferences helper; PR #13 |
+| Trackers redesign | Workout, Weight and Calendar pages; PR #14 |
+| Food page and Settings | Food search UI, optional macros, Settings page; PR #15 |
+| Plan and dashboard | Five-step wizard with explicit Save, goal-aware dashboard and journeys, outages no longer log out; PR #16 |
 
 GitHub repository: https://github.com/TTHeang520/cutsmart
 
@@ -399,7 +470,19 @@ The preview tag points to the earlier local-preview commit. Later commits on mai
 include authentication. Downloading that older release does not include the new
 authentication work. Release notes describe their tagged snapshot, not latest main.
 
-## 16. Verification Ledger (v1.0.0)
+## 16. Verification Ledger
+
+### v1.1.0 (release branch, 2026-12-26)
+
+- 178 backend tests pass; frontend lint and production build pass.
+- Browser run on the production build with a fresh database: register, plans for all
+  three goals (numbers checked by hand), food search with both databases, workout,
+  weight, dashboard, Settings, calendar, update vs new journey, and no sideways
+  scrolling at 390 px on every page.
+- Not covered yet: installing on real phones, food search with the production USDA key
+  on PythonAnywhere, the migration on a copy of the live database, screen readers.
+
+### v1.0.0
 
 - 79 backend tests: every API route, bad input, cross-account access, photos
   (resize, rotation, metadata removal), journeys, date rules, migrations, and the
@@ -421,4 +504,6 @@ authentication work. Release notes describe their tagged snapshot, not latest ma
 - The live database is only on PythonAnywhere. Back it up before risky changes and
   test destructive commands locally first; there is no undo for `rm`.
 - Keep `docs/API_Contract.md` in step with any route change, and frontend form limits
-  in step with backend validation.
+  (`utils/planRules.js`) in step with backend validation.
+- Pages that load server data use `useServerData()` from `utils/useServerData.js`: it
+  keeps the last good data when a reload fails, so failures never show as zeros.

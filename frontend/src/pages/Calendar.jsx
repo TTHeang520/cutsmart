@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Button from "../components/ui/Button";
@@ -10,6 +10,7 @@ import { fetchDailyActivity } from "../utils/activityUtils";
 import { apiFetch, API_BASE_URL } from "../utils/api";
 import { addDays, getToday, getWeekDates, toDateString } from "../utils/dateUtils";
 import "../styles/calendar.css";
+import { useServerData } from "../utils/useServerData";
 
 // Monday first, like the dashboard's weekly summary.
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -149,63 +150,7 @@ function fetchGridActivity(userId, gridStart) {
   return fetchDailyActivity(userId, gridStart, addDays(gridStart, GRID_DAYS - 1));
 }
 
-// Loads server data for one key. A failed reload keeps the last good data and reports the error next to it.
-function useServerData(load, userId, key) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState({ key: null, attempt: 0, data: null, error: "" });
-
-  useEffect(() => {
-    if (!userId || !key) {
-      return;
-    }
-
-    let isCurrent = true;
-
-    load(userId, key).then(
-      (data) => {
-        if (isCurrent) {
-          setResult({ key, attempt, data, error: "" });
-        }
-      },
-      (requestError) => {
-        if (isCurrent) {
-          setResult((previous) => ({
-            key,
-            attempt,
-            data: previous.key === key ? previous.data : null,
-            error: getErrorText(requestError),
-          }));
-        }
-      }
-    );
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [load, userId, key, attempt]);
-
-  const data = result.key === key ? result.data : null;
-  const error = result.key === key && result.attempt === attempt ? result.error : "";
-
-  return {
-    data,
-    error,
-    status: data ? "ready" : error ? "error" : "loading",
-    reload: () => setAttempt((value) => value + 1),
-    change: (update) =>
-      setResult((previous) =>
-        previous.data ? { ...previous, data: update(previous.data, previous.key) } : previous
-      ),
-  };
-}
-
 // fetch() rejects with a TypeError when the server can't be reached.
-function getErrorText(error) {
-  return error instanceof TypeError
-    ? "Can't reach CutSmart. Check your connection."
-    : error.message || "Something went wrong.";
-}
-
 async function fetchEntriesForDate(userId, dateString) {
   const [foodData, exerciseData, weightData] = await Promise.all([
     fetchCalendarJson(`${API_BASE_URL}/api/foods/${userId}?date=${dateString}&all_journeys=1`),

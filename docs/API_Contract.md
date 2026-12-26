@@ -1747,8 +1747,8 @@ The backend generates a unique filename, saves the physical file under `backend/
 {
   "success": true,
   "message": "Food photo uploaded successfully",
-  "photo_path": "food_photos/49f1961230fd4e27af90572e95d5efd4.jpg",
-  "photo_url": "/api/uploads/food_photos/49f1961230fd4e27af90572e95d5efd4.jpg"
+  "photo_path": "food_photos/49f1961230fd4e27af90572e95d5efd4.webp",
+  "photo_url": "/api/uploads/food_photos/49f1961230fd4e27af90572e95d5efd4.webp"
 }
 ```
 
@@ -1839,7 +1839,7 @@ GET /api/uploads/<photo_path>
 Example full route:
 
 ```text
-http://127.0.0.1:5000/api/uploads/food_photos/49f1961230fd4e27af90572e95d5efd4.jpg
+http://127.0.0.1:5000/api/uploads/food_photos/49f1961230fd4e27af90572e95d5efd4.webp
 ```
 
 This route returns the actual image bytes from the upload directory. The frontend can use the URL as an image source:

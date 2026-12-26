@@ -25,6 +25,13 @@ cd ..
 Open http://127.0.0.1:8080. No Vite process is needed. Set PORT to a different
 port if occupied. Missing frontend/dist/index.html prevents startup.
 
+The build also contains the installable-app files (`manifest.webmanifest`, `sw.js`,
+`icons/`), which Flask serves next to `index.html`. `sw.js` is sent with
+`Cache-Control: no-cache` so a new deploy is picked up. If a proxy or static-file
+mapping serves the build instead of Flask, keep those headers and the
+`application/manifest+json` and `text/javascript` types. Food search needs outbound
+HTTPS to `world.openfoodfacts.org` and `api.nal.usda.gov`.
+
 ## Production Settings
 
 | Variable | Purpose |
@@ -34,6 +41,7 @@ port if occupied. Missing frontend/dist/index.html prevents startup.
 | HOST | Defaults to 127.0.0.1; hosted services may require 0.0.0.0 |
 | PORT | Defaults to 8080; use the host's assigned port |
 | CUTSMART_TRUSTED_PROXY | Optional exact proxy address; wildcard is rejected |
+| USDA_API_KEY | Free key for food search from USDA FoodData Central. Without it the shared DEMO_KEY is used, which runs out after a few searches |
 | CUTSMART_PROXY_HOPS | For WSGI hosts such as PythonAnywhere that put their own proxy in front of the app (no serve.py): number of proxies to trust for client IP and HTTPS, normally 1. Leave unset otherwise |
 
 .env.example is documentation; Python does not load it automatically. Set variables

@@ -1,21 +1,74 @@
-# Next release - Mobile usability
+# v1.1.0 - Goals, food search and an installable app
+
+Prepared on 2026-12-26. The release date is the day it goes live on
+https://cutsmart.pythonanywhere.com.
+
+## What's new
+
+- **Three goals:** lose weight, maintain & recomp, or build muscle. Building muscle
+  uses a small calorie surplus (10 % of maintenance, or 20 % on the faster pace, never
+  more than 500 kcal a day). Maintaining eats at maintenance, with no timeline.
+- **"I lift weights":** guided plans then include more protein.
+- **Guided or custom macros:** guided mode sets protein, carbs and fat for your goal.
+  Custom mode lets you set your own protein (g per kg) and fat (% of calories); your
+  calories stay the same.
+- **Optional body fat %:** when given, maintenance calories use the Katch-McArdle formula.
+- **Warnings for unusual plans:** very high or low protein or fat, very low carbs, a fast
+  bulk or a fast loss show a warning you can accept. The existing hard limits still refuse
+  a plan (adults 18-100, at least 1,200 kcal for women and 1,500 for men, a deficit of at
+  most 1,000 kcal a day, no underweight weight-loss target).
+- **Progress check:** after two weeks of weight entries, the dashboard says whether your
+  weight is moving at a healthy pace for your goal.
+- **Food search:** search your recent foods and two free food databases, Open Food Facts
+  and USDA FoodData Central. Values are estimates per 100 g and change with the amount
+  you enter. You can still type a meal by hand.
+- **Optional macros:** a new Settings page turns macro tracking on or off. With it off,
+  you log calories only.
+- **Install CutSmart on your phone:** the website can be added to your home screen and
+  opens without a connection (your data still needs a connection).
 
 ## Improvements
 
-- Food, exercise and weight forms begin within the first phone screen instead of
-  sitting below tall summary sections.
-- Tracker feedback stays visible above the fixed navigation and remains announced
-  to screen readers with `role="alert"`.
-- The phone dashboard uses compact summary and quick-action grids and stays under
-  four screens with representative data.
-- Weight entry is presented before secondary profile and chart information.
+- **New look and navigation:** a sidebar on computers, a bottom bar on phones, and shared
+  cards, buttons and dialogs across the app.
+- **Plan wizard:** five short steps (Goal, About you, Weight, Approach, Nutrition), then a
+  review. "See my plan" only calculates; nothing is saved until you press "Save plan".
+  Changing your goal starts a new journey, so each journey keeps one goal.
+- **Dashboard:** real macro progress, "X kcal over your target" when you go over, quick
+  buttons to add a meal, workout or weight, and a Retry button instead of zeros when
+  something fails to load.
+- **Food, Workout and Weight pages:** the entry form comes first; extra details are
+  folded away. A saved entry stays on screen even if the list fails to reload.
+- **Weight trend:** points are spaced by date, and the figures say which period they cover.
+- **Calendar:** weeks start on Monday, dots mark days with food, workouts or weight, and a
+  Today button jumps back.
+- **Server problems no longer log you out:** if the server can't be reached while you save,
+  you stay on the page and your typed entry is kept.
+- Mobile layout and alert fixes from the mobile usability update (live since 2026-12-25)
+  are included and carried into the new pages.
+
+## Changes for existing users
+
+- Old plans and journeys keep working and stay readable.
+- For people with a BMI of 30 or more, guided protein is now based on the weight at a
+  BMI of 25 for their height, so new plans show a lower protein target than before.
 
 ## Verification
 
-- 79 backend tests pass.
-- Frontend lint and production build pass.
-- At 375×812, the dashboard measures 3.34 screens; Food and Exercise forms begin
-  at 0.41 screens and the Weight form at 0.66 screens, without horizontal overflow.
+- 178 backend tests pass; frontend lint and production build pass.
+- A full run in the browser on a fresh account: register, plans for all three goals, food
+  search, workout, weight, dashboard, Settings, calendar and journeys. No sideways
+  scrolling at phone width (390 px).
+- Not yet checked: installing on a real iPhone and Android phone, and food search with
+  the production USDA key on PythonAnywhere.
+
+## Known limitations
+
+- No password reset or self-service account deletion yet.
+- Free hosting: limited storage, renewed monthly.
+- Journey History and Journey Overview keep their older look.
+
+CutSmart gives general estimates, not medical advice.
 
 ---
 

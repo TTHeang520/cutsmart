@@ -104,6 +104,10 @@ missing library.
 
 ## Updating the site after a merge to main
 
+Always make a backup first (see "Backups"): a new version can add database columns when
+it starts. Update the **backend first** and check that existing accounts still load, then
+upload the frontend. The full order is in `docs/RELEASE_CHECKLIST.md`.
+
 Bash console:
 
 ```bash
@@ -122,6 +126,9 @@ rm -rf ~/cutsmart/frontend/dist && mkdir -p ~/cutsmart/frontend/dist && unzip -o
 ```
 
 Finally press **Reload** on the Web tab. User data in `~/cutsmart-data` is not affected.
+
+The zip also contains `sw.js`, `manifest.webmanifest` and `icons/` (the installable app).
+Flask serves them; don't add static-file mappings for them, only for `/assets/`.
 
 ## Food search (USDA key and allowlist check)
 

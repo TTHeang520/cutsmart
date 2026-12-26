@@ -24,6 +24,7 @@ import { apiFetch, API_BASE_URL } from "../utils/api";
 import { getCurrentTime, getToday, getWeekDates } from "../utils/dateUtils";
 import { useLatestPlan } from "../utils/latestPlan";
 import "../styles/trackers.css";
+import { getErrorText, useServerData } from "../utils/useServerData";
 
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -419,63 +420,7 @@ function WeeklyOverview({ weekDates, activity, today, exerciseTarget }) {
   );
 }
 
-// Loads server data for one key. A failed reload keeps the last good data and reports the error next to it.
-function useServerData(load, userId, key) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState({ key: null, attempt: 0, data: null, error: "" });
-
-  useEffect(() => {
-    if (!userId || !key) {
-      return;
-    }
-
-    let isCurrent = true;
-
-    load(userId, key).then(
-      (data) => {
-        if (isCurrent) {
-          setResult({ key, attempt, data, error: "" });
-        }
-      },
-      (requestError) => {
-        if (isCurrent) {
-          setResult((previous) => ({
-            key,
-            attempt,
-            data: previous.key === key ? previous.data : null,
-            error: getErrorText(requestError),
-          }));
-        }
-      }
-    );
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [load, userId, key, attempt]);
-
-  const data = result.key === key ? result.data : null;
-  const error = result.key === key && result.attempt === attempt ? result.error : "";
-
-  return {
-    data,
-    error,
-    status: data ? "ready" : error ? "error" : "loading",
-    reload: () => setAttempt((value) => value + 1),
-    change: (update) =>
-      setResult((previous) =>
-        previous.data ? { ...previous, data: update(previous.data, previous.key) } : previous
-      ),
-  };
-}
-
 // fetch() rejects with a TypeError when the server can't be reached.
-function getErrorText(error) {
-  return error instanceof TypeError
-    ? "Can't reach CutSmart. Check your connection."
-    : error.message || "Something went wrong.";
-}
-
 function stripCategoryFromNotes(notes) {
   // Notes are null when none were entered; default parameters only cover undefined.
   return (notes || "").replace(/^\[category:[^\]]+\]\s*/, "");
