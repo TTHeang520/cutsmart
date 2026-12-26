@@ -1,152 +1,209 @@
+import { useEffect, useState } from "react";
+import { Navigate } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import DataState from "../components/ui/DataState";
+import PageHeader from "../components/ui/PageHeader";
+import StatusBanner from "../components/ui/StatusBanner";
+import { fetchDailyActivity } from "../utils/activityUtils";
 import { apiFetch, API_BASE_URL } from "../utils/api";
-import { getToday, toDateString } from "../utils/dateUtils";
-import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { addDays, getToday, getWeekDates, toDateString } from "../utils/dateUtils";
+import "../styles/calendar.css";
 
-
-const EMPTY_ENTRIES = {
-  food: [],
-  exercise: [],
-  weight: [],
-};
+// Monday first, like the dashboard's weekly summary.
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const GRID_DAYS = 42;
 
 function Calendar() {
   const savedUser = localStorage.getItem("user");
   const user = savedUser ? JSON.parse(savedUser) : null;
-  const userId = user?.id;
   const today = getToday();
-  const [visibleDate, setVisibleDate] = useState(() => new Date());
+  const [visibleMonth, setVisibleMonth] = useState(today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState(today);
-  const [entries, setEntries] = useState(EMPTY_ENTRIES);
-  const [isLoadingEntries, setIsLoadingEntries] = useState(false);
-  const [error, setError] = useState("");
-  const days = useMemo(() => buildMonthDays(visibleDate), [visibleDate]);
-
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-
-    let isCurrent = true;
-
-    async function loadEntriesForDate() {
-      setIsLoadingEntries(true);
-      setError("");
-
-      try {
-        const nextEntries = await fetchEntriesForDate(userId, selectedDate);
-
-        if (isCurrent) {
-          setEntries(nextEntries);
-        }
-      } catch (requestError) {
-        if (isCurrent) {
-          setEntries(EMPTY_ENTRIES);
-          setError(requestError.message || "Could not load calendar entries.");
-        }
-      } finally {
-        if (isCurrent) {
-          setIsLoadingEntries(false);
-        }
-      }
-    }
-
-    loadEntriesForDate();
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [userId, selectedDate]);
+  const gridStart = getWeekDates(`${visibleMonth}-01`)[0];
+  const activity = useServerData(fetchGridActivity, user?.id, gridStart);
+  const details = useServerData(fetchEntriesForDate, user?.id, selectedDate);
 
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
+  const activityByDate = new Map((activity.data || []).map((day) => [day.date, day]));
+  const gridDates = Array.from({ length: GRID_DAYS }, (_, index) => addDays(gridStart, index));
+
   function moveMonth(direction) {
-    setVisibleDate(
-      new Date(visibleDate.getFullYear(), visibleDate.getMonth() + direction, 1)
-    );
+    const [year, month] = visibleMonth.split("-").map(Number);
+    setVisibleMonth(toDateString(new Date(year, month - 1 + direction, 1)).slice(0, 7));
+  }
+
+  function showToday() {
+    setVisibleMonth(today.slice(0, 7));
+    setSelectedDate(today);
   }
 
   return (
-    <main className="tracker-page">
-      <section className="tracker-shell calendar-shell">
-        <header className="tracker-header">
-          <div>
-            <p className="daily-dashboard-eyebrow">CutSmart</p>
-            <h1>Calendar</h1>
-            <p>Review food, exercise, and weight entries by date.</p>
-          </div>
-          <Link to="/dashboard">Dashboard</Link>
-        </header>
+    <main className="cs-calendar">
+      <PageHeader title="Calendar" action={<Button variant="secondary" onClick={showToday}>Today</Button>} />
 
-        <div className="calendar-toolbar">
-          <button type="button" onClick={() => moveMonth(-1)}>Previous</button>
-          <strong>
-            {visibleDate.toLocaleString(undefined, { month: "long", year: "numeric" })}
-          </strong>
-          <button type="button" onClick={() => moveMonth(1)}>Next</button>
-        </div>
-
-        <div className="calendar-grid">
-          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-            <span className="calendar-weekday" key={day}>{day}</span>
-          ))}
-          {days.map((day) => (
-            <button
-              type="button"
-              key={day.key}
-              className={[
-                "calendar-day",
-                day.isCurrentMonth ? "" : "muted",
-                day.dateString === today ? "today" : "",
-                day.dateString === selectedDate ? "selected" : "",
-              ].join(" ")}
-              onClick={() => setSelectedDate(day.dateString)}
-            >
-              {day.date.getDate()}
-            </button>
-          ))}
-        </div>
-
-        <section className="calendar-detail-card">
-          <div>
-            <span className="daily-dashboard-eyebrow">Selected date</span>
-            <h2>{selectedDate}</h2>
+      <div className="cs-calendar-layout">
+        <Card>
+          <div className="cs-calendar-toolbar">
+            <Button variant="secondary" icon={<ChevronLeft />} onClick={() => moveMonth(-1)}>
+              <span className="cs-visually-hidden">Previous month</span>
+            </Button>
+            <h2 aria-live="polite">{formatDate(`${visibleMonth}-01`, { month: "long", year: "numeric" })}</h2>
+            <Button variant="secondary" icon={<ChevronRight />} onClick={() => moveMonth(1)}>
+              <span className="cs-visually-hidden">Next month</span>
+            </Button>
           </div>
 
-          {isLoadingEntries && <p>Loading entries...</p>}
-          {error && <p>{error}</p>}
-
-          {!isLoadingEntries && !error && (
-            <>
-              <CalendarEntries title="Food" entries={entries.food} emptyText="No meals logged." />
-              <CalendarEntries title="Exercise" entries={entries.exercise} emptyText="No workouts logged." />
-              <CalendarEntries title="Weight" entries={entries.weight} emptyText="No weight logged." />
-            </>
+          {activity.error && (
+            <StatusBanner tone="error" title="Couldn't load the activity dots" onRetry={activity.reload} />
           )}
-        </section>
-      </section>
+
+          <div className="cs-calendar-grid">
+            {WEEKDAY_LABELS.map((label) => (
+              <span className="cs-calendar-weekday" key={label} aria-hidden="true">{label}</span>
+            ))}
+            {gridDates.map((date) => {
+              const logged = getLoggedTypes(activityByDate.get(date));
+
+              return (
+                <button
+                  type="button"
+                  key={date}
+                  className={date.startsWith(visibleMonth) ? "" : "is-outside"}
+                  aria-label={[formatLongDate(date), ...logged.map((type) => `${type} logged`)].join(", ")}
+                  aria-pressed={date === selectedDate}
+                  aria-current={date === today ? "date" : undefined}
+                  onClick={() => setSelectedDate(date)}
+                >
+                  {Number(date.slice(8))}
+                  <span className="cs-calendar-dots" aria-hidden="true">
+                    {logged.map((type) => <i key={type} className={`is-${type}`} />)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <ul className="cs-calendar-legend" aria-label="Dot colours">
+            <li><i className="is-food" aria-hidden="true" />Food</li>
+            <li><i className="is-workout" aria-hidden="true" />Workout</li>
+            <li><i className="is-weight" aria-hidden="true" />Weight</li>
+          </ul>
+        </Card>
+
+        <Card>
+          <p className="cs-eyebrow">Selected date</p>
+          <h2>{formatLongDate(selectedDate)}</h2>
+          <DataState status={details.status} errorText={details.error} onRetry={details.reload}>
+            <DayEntries title="Food" entries={details.data?.food} emptyText="No meals logged." />
+            <DayEntries title="Workout" entries={details.data?.workout} emptyText="No workouts logged." />
+            <DayEntries title="Weight" entries={details.data?.weight} emptyText="No weight logged." />
+          </DataState>
+        </Card>
+      </div>
     </main>
   );
 }
 
-function CalendarEntries({ title, entries, emptyText }) {
+function DayEntries({ title, entries, emptyText }) {
   return (
-    <div className="calendar-entry-group">
+    <section className="cs-day-entries">
       <h3>{title}</h3>
       {entries.length === 0 ? (
         <p>{emptyText}</p>
       ) : (
-        entries.map((entry, index) => (
-          <div key={`${title}-${entry.id || index}`}>
-            <strong>{entry.title}</strong>
-            <span>{entry.value}</span>
-          </div>
-        ))
+        <ul>
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <strong>{entry.title}</strong>
+              <span>{entry.value}</span>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </section>
   );
+}
+
+function getLoggedTypes(day) {
+  return [
+    day?.food_entries > 0 && "food",
+    day?.exercise_entries > 0 && "workout",
+    day?.weight_logged && "weight",
+  ].filter(Boolean);
+}
+
+function formatDate(dateString, options) {
+  return new Date(`${dateString}T00:00:00`).toLocaleDateString("en-GB", options);
+}
+
+function formatLongDate(dateString) {
+  return formatDate(dateString, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).replace(",", "");
+}
+
+function fetchGridActivity(userId, gridStart) {
+  return fetchDailyActivity(userId, gridStart, addDays(gridStart, GRID_DAYS - 1));
+}
+
+// Loads server data for one key. A failed reload keeps the last good data and reports the error next to it.
+function useServerData(load, userId, key) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState({ key: null, attempt: 0, data: null, error: "" });
+
+  useEffect(() => {
+    if (!userId || !key) {
+      return;
+    }
+
+    let isCurrent = true;
+
+    load(userId, key).then(
+      (data) => {
+        if (isCurrent) {
+          setResult({ key, attempt, data, error: "" });
+        }
+      },
+      (requestError) => {
+        if (isCurrent) {
+          setResult((previous) => ({
+            key,
+            attempt,
+            data: previous.key === key ? previous.data : null,
+            error: getErrorText(requestError),
+          }));
+        }
+      }
+    );
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [load, userId, key, attempt]);
+
+  const data = result.key === key ? result.data : null;
+  const error = result.key === key && result.attempt === attempt ? result.error : "";
+
+  return {
+    data,
+    error,
+    status: data ? "ready" : error ? "error" : "loading",
+    reload: () => setAttempt((value) => value + 1),
+    change: (update) =>
+      setResult((previous) =>
+        previous.data ? { ...previous, data: update(previous.data, previous.key) } : previous
+      ),
+  };
+}
+
+// fetch() rejects with a TypeError when the server can't be reached.
+function getErrorText(error) {
+  return error instanceof TypeError
+    ? "Can't reach CutSmart. Check your connection."
+    : error.message || "Something went wrong.";
 }
 
 async function fetchEntriesForDate(userId, dateString) {
@@ -164,7 +221,7 @@ async function fetchEntriesForDate(userId, dateString) {
           value: `${formatNumber(entry.calories)} kcal${entry.meal_type ? ` - ${entry.meal_type}` : ""}`,
         }))
       : [],
-    exercise: Array.isArray(exerciseData?.exercises)
+    workout: Array.isArray(exerciseData?.exercises)
       ? exerciseData.exercises.map((entry) => ({
           id: entry.id,
           title: entry.exercise_name,
@@ -175,7 +232,8 @@ async function fetchEntriesForDate(userId, dateString) {
       ? [
           {
             id: weightData.weight.id,
-            title: "Weight",
+            // The starting weight comes from the plan, so the activity dots leave it out.
+            title: weightData.weight.is_initial ? "Starting weight" : "Weight",
             value: `${formatNumber(weightData.weight.weight_kg)} kg`,
           },
         ]
@@ -192,30 +250,10 @@ async function fetchCalendarJson(url) {
   }
 
   if (!response.ok) {
-    throw new Error(data?.message || `Calendar API returned status ${response.status}.`);
+    throw new Error(data?.message || `This day is not available right now (error ${response.status}).`);
   }
 
   return data;
-}
-
-function buildMonthDays(date) {
-  const year = date.getFullYear();
-  const month = date.getMonth();
-  const firstDay = new Date(year, month, 1);
-  const startDate = new Date(year, month, 1 - firstDay.getDay());
-
-  return Array.from({ length: 42 }, (_, index) => {
-    const current = new Date(startDate);
-    current.setDate(startDate.getDate() + index);
-    const dateString = toDateString(current);
-
-    return {
-      key: `${dateString}-${index}`,
-      date: current,
-      dateString,
-      isCurrentMonth: current.getMonth() === month,
-    };
-  });
 }
 
 function formatNumber(value) {

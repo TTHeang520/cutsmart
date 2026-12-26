@@ -1,0 +1,34 @@
+.cs-calendar { color: var(--cs-text); font: var(--cs-text-md)/1.5 var(--cs-font); }
+.cs-calendar-layout { display: grid; gap: var(--cs-space-4); }
+.cs-calendar-layout > * { min-width: 0; }
+.cs-calendar .cs-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cs-calendar-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--cs-space-3); margin-bottom: var(--cs-space-4); }
+.cs-calendar-toolbar h2 { margin: 0; text-align: center; }
+.cs-calendar-toolbar .cs-button { position: relative; min-width: 44px; padding: var(--cs-space-2); gap: 0; }
+.cs-calendar .cs-banner { margin-bottom: var(--cs-space-4); }
+
+.cs-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--cs-space-1); }
+.cs-calendar-weekday { padding: var(--cs-space-2) 0; color: var(--cs-text-muted); font-size: var(--cs-text-xs); text-align: center; }
+.cs-calendar-grid button { min-width: 0; min-height: 52px; padding: var(--cs-space-2) 0; display: grid; justify-items: center; align-content: center; gap: var(--cs-space-1); border: 1px solid transparent; border-radius: var(--cs-radius-sm); color: var(--cs-text); background: transparent; box-shadow: none; font: 600 var(--cs-text-md)/1.4 var(--cs-font); font-variant-numeric: tabular-nums; }
+.cs-calendar-grid button.is-outside { color: var(--cs-text-muted); font-weight: 400; }
+.cs-calendar-grid button[aria-current] { border-color: var(--cs-text-muted); }
+.cs-calendar-grid button[aria-pressed="true"] { border-color: var(--cs-accent); background: var(--cs-surface-raised); color: var(--cs-accent); }
+.cs-calendar-dots { display: flex; justify-content: center; gap: 3px; height: 6px; }
+.cs-calendar :is(.cs-calendar-dots, .cs-calendar-legend) i { width: 6px; height: 6px; border-radius: 50%; }
+.cs-calendar i.is-food { background: var(--cs-accent); }
+.cs-calendar i.is-workout { background: var(--cs-carbs); }
+.cs-calendar i.is-weight { background: var(--cs-fat); }
+.cs-calendar-legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--cs-space-4); margin: var(--cs-space-4) 0 0; padding: 0; color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-calendar-legend li { display: flex; align-items: center; gap: var(--cs-space-2); }
+
+.cs-day-entries { padding: var(--cs-space-3) 0; border-top: 1px solid var(--cs-line); }
+.cs-day-entries h3 { margin: 0 0 var(--cs-space-2); font-size: var(--cs-text-md); }
+.cs-day-entries p { margin: 0; color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-day-entries ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cs-space-2); }
+.cs-day-entries li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--cs-space-3); }
+.cs-day-entries li > * { min-width: 0; overflow-wrap: anywhere; }
+.cs-day-entries li strong { font-weight: 600; }
+.cs-day-entries li span { color: var(--cs-text-muted); }
+
+@media (max-width: 480px) { .cs-calendar-layout > .cs-card { padding: var(--cs-space-3); } }
+@media (min-width: 1200px) { .cs-calendar-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--cs-space-5); } }

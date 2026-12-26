@@ -1,3 +1,5 @@
+import { addDays } from "./dateUtils.js";
+
 export function getStartWeight({ weights = [], plan = null, journey = null } = {}) {
   return toNumber(journey?.initial_weight_kg ?? plan?.current_weight_kg ?? getChartData(weights)[0]?.weight_kg);
 }
@@ -124,6 +126,23 @@ export function getWeightStats({ weights = [], plan = null, journey = null } = {
     remainingWeight: getRemainingWeight(latestWeight, targetWeight),
     progressPercent: getProgressPercent(startWeight, latestWeight, targetWeight),
     weightChange: getWeightChange(startWeight, latestWeight),
+  };
+}
+
+// Statistics for the last `days` days up to and including `today`; a null `days` covers every entry.
+export function getRangeStats(weights, days, today) {
+  const firstDate = days ? addDays(today, 1 - days) : null;
+  // Tomorrow's date can be logged, so a period also needs an end.
+  const entries = getChartData(weights).filter(
+    (entry) => !days || (entry.logged_date >= firstDate && entry.logged_date <= today)
+  );
+
+  return {
+    entries,
+    average: getAverageWeight(entries),
+    change: entries.length > 1 ? getWeightChange(entries[0].weight_kg, entries[entries.length - 1].weight_kg) : null,
+    lowest: getLowestWeight(entries),
+    highest: getHighestWeight(entries),
   };
 }
 
