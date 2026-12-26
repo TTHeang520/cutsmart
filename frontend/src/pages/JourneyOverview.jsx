@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import WeightLineChart from "../components/WeightLineChart";
 import { getWeightStats } from "../utils/weightUtils";
+import { getEnergySummary } from "../data/planThemes";
+import { getGoalLabel } from "../utils/planRules";
 
 function JourneyOverview() {
   const navigate = useNavigate();
@@ -80,8 +82,14 @@ function JourneyOverview() {
   const journeyFoods = overview.foods;
   const journeyExercises = overview.exercises;
   const weightStats = getWeightStats({ weights: sortedWeights, plan: latestPlan, journey });
-  const canShowProgress = Boolean(weightStats.startWeight && weightStats.latestWeight && weightStats.targetWeight);
-  const title = latestPlan?.strategy ? `${formatLabel(latestPlan.strategy)} Strategy` : "Journey";
+  const goal = journey?.goal || latestPlan?.goal || "lose";
+  // A maintenance journey has no target to move towards, so there is no percentage to show.
+  const canShowProgress = goal !== "maintain"
+    && Boolean(weightStats.startWeight && weightStats.latestWeight && weightStats.targetWeight);
+  const remainingWeight = goal === "bulk"
+    ? Math.max(weightStats.targetWeight - weightStats.latestWeight, 0)
+    : weightStats.remainingWeight;
+  const energy = latestPlan ? getEnergySummary(latestPlan) : null;
   const chartColors = isArchivedJourney
     ? { lineColor: "#d8b4fe", markerColor: "#d8b4fe", glowColor: "#a855f7" }
     : { lineColor: "#7cff6b", markerColor: "#7cff6b", glowColor: "#7cff6b" };
@@ -122,7 +130,7 @@ function JourneyOverview() {
               <div className="journey-overview-icon" aria-hidden="true">◎</div>
               <div className="journey-hero-copy">
                 <div>
-                  <h2>{title}</h2>
+                  <h2>{getGoalLabel(goal)}</h2>
                   <span className={`journey-status-pill ${status === "active" ? "is-current" : "is-archived"}`}>
                     {formatLabel(status)}
                   </span>
@@ -130,7 +138,8 @@ function JourneyOverview() {
                 <p>Stay consistent. Small steps, big change.</p>
                 <dl>
                   <JourneyFact label="Started" value={formatDate(journey?.started_at || latestPlan?.created_at)} />
-                  <JourneyFact label="Goal timeline" value={formatTimelineWeeks(latestPlan)} />
+                  {goal === "lose" && latestPlan && <JourneyFact label="Strategy" value={formatLabel(latestPlan.strategy)} />}
+                  <JourneyFact label="Goal timeline" value={goal === "maintain" ? "Ongoing" : formatTimelineWeeks(latestPlan)} />
                   <JourneyFact label="Current status" value={formatLabel(status)} />
                 </dl>
               </div>
@@ -142,7 +151,7 @@ function JourneyOverview() {
                       <span>Progress</span>
                     </>
                   ) : (
-                    <span>Progress unavailable</span>
+                    <span>{goal === "maintain" ? "Ongoing" : "Progress unavailable"}</span>
                   )}
                 </div>
               </div>
@@ -162,7 +171,7 @@ function JourneyOverview() {
                   <SummaryMetric icon="▥" label="Carbs" value={formatGram(latestPlan.carbs_g)} />
                   <SummaryMetric icon="◍" label="Fat" value={formatGram(latestPlan.fat_g)} />
                   <SummaryMetric icon="▦" label="Maintenance" value={formatKcal(latestPlan.maintenance_calories)} />
-                  <SummaryMetric icon="⌁" label="Daily Deficit" value={formatKcal(latestPlan.daily_deficit)} />
+                  <SummaryMetric icon="⌁" label={energy.label} value={energy.value} />
                 </div>
               ) : (
                 <JourneyEmptyState title="Plan information unavailable" text="No saved plan details were returned for this journey." />
@@ -187,7 +196,7 @@ function JourneyOverview() {
                     <JourneyFact label="Start weight" value={formatKg(weightStats.startWeight)} />
                     <JourneyFact label="Current weight" value={formatKg(weightStats.latestWeight)} highlight />
                     <JourneyFact label="Goal weight" value={formatKg(weightStats.targetWeight)} />
-                    <JourneyFact label="Remaining" value={formatKg(weightStats.remainingWeight)} highlight />
+                    {goal !== "maintain" && <JourneyFact label="Remaining" value={formatKg(remainingWeight)} highlight />}
                   </div>
                 </div>
               ) : (
@@ -223,7 +232,7 @@ function JourneyOverview() {
             <section className="journey-overview-card">
               <h2>Journey Highlights</h2>
               <div className="journey-highlights-grid">
-                <HighlightCard icon="▢" label="Weight Lost" value={formatKg(weightStats.weightLost)} />
+                <HighlightCard icon="▢" label="Weight change" value={formatChange(weightStats.weightChange)} />
                 <HighlightCard icon="◌" label="Total Calories Logged" value={journeyFoods.length ? formatNumber(totalFoodCalories) : "—"} />
                 <HighlightCard icon="✦" label="Total Workouts" value={journeyExercises.length ? journeyExercises.length : "—"} />
                 <HighlightCard icon="▦" label="Days Tracked" value={trackedDays || "—"} />
@@ -234,7 +243,7 @@ function JourneyOverview() {
               <span aria-hidden="true">↗</span>
               <div>
                 <h2>Journey Insight</h2>
-                <p>{getJourneyInsight(canShowProgress, weightStats.progressPercent)}</p>
+                <p>{getJourneyInsight(goal, canShowProgress, weightStats.progressPercent)}</p>
               </div>
             </section>
           </>
@@ -327,14 +336,22 @@ function JourneyEmptyState({ title, text, tone = "default" }) {
   );
 }
 
-function getJourneyInsight(canShowProgress, progress) {
+function getJourneyInsight(goal, canShowProgress, progress) {
+  if (goal === "maintain") {
+    return "Small ups and downs are normal. Look at the trend, not a single day.";
+  }
+
   if (!canShowProgress) {
     return "Stay consistent and keep building healthy habits.";
   }
 
-  return progress >= 100
-    ? "This journey has reached its target progress."
-    : "Your logged progress is moving toward the target.";
+  if (progress >= 100) {
+    return "This journey has reached its target weight.";
+  }
+
+  return progress > 0
+    ? "Your logged weight has moved toward the target."
+    : "Your logged weight has not moved toward the target yet.";
 }
 
 function formatTimelineWeeks(plan) {
@@ -385,6 +402,14 @@ function formatKg(value) {
   }
 
   return `${formatNumber(value)} kg`;
+}
+
+function formatChange(value) {
+  if (value === null || value === undefined) {
+    return "—";
+  }
+
+  return Math.abs(value) < 0.05 ? "No change" : `${value > 0 ? "+" : "−"}${formatKg(Math.abs(value))}`;
 }
 
 function formatDate(value) {
