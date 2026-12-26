@@ -1,0 +1,15 @@
+.settings-page { display: grid; gap: var(--cs-space-4); max-width: 640px; min-width: 0; color: var(--cs-text); font: var(--cs-text-md)/1.5 var(--cs-font); }
+.settings-page > * { min-width: 0; }
+.settings-page .cs-page-header { margin-bottom: 0; }
+.settings-page h3 { margin: var(--cs-space-4) 0 var(--cs-space-2); font-size: var(--cs-text-md); }
+.settings-page :is(p, ol) { margin: 0; }
+.settings-page ol { padding-left: var(--cs-space-5); color: var(--cs-text-muted); }
+.settings-switch { display: flex; justify-content: space-between; align-items: center; gap: var(--cs-space-4); min-height: 48px; cursor: pointer; }
+.settings-switch > span { display: grid; gap: var(--cs-space-1); min-width: 0; }
+.settings-switch small { color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.settings-switch input { appearance: none; flex-shrink: 0; position: relative; width: 52px; height: 32px; margin: 0; border: 1px solid var(--cs-text-subtle); border-radius: var(--cs-radius-pill); background: var(--cs-bg); cursor: pointer; transition: background var(--cs-motion-fast); }
+.settings-switch input::before { content: ""; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--cs-text-muted); transition: transform var(--cs-motion-fast); }
+.settings-switch input:checked { border-color: var(--cs-accent); background: var(--cs-accent); }
+.settings-switch input:checked::before { background: var(--cs-on-accent); transform: translateX(20px); }
+.settings-switch input:disabled { cursor: not-allowed; opacity: .55; }
+.settings-status { min-height: 1.5em; color: var(--cs-text-muted); font-size: var(--cs-text-sm); }

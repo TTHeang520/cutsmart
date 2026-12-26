@@ -1,23 +1,37 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Apple, Coffee, Plus, Save, Settings, Trash2, Utensils } from "lucide-react";
+import FoodSearch from "../components/FoodSearch";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import DataState from "../components/ui/DataState";
+import Dialog from "../components/ui/Dialog";
+import PageHeader from "../components/ui/PageHeader";
+import ProgressBar from "../components/ui/ProgressBar";
+import StatusBanner from "../components/ui/StatusBanner";
 import { apiFetch, API_BASE_URL } from "../utils/api";
-import { useLatestPlan } from "../utils/latestPlan";
 import { getCurrentTime, getToday } from "../utils/dateUtils";
-import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
-import { Apple, Coffee, Flame, Hourglass, LayoutDashboard, Target, Utensils } from "lucide-react";
+import { useLatestPlan } from "../utils/latestPlan";
+import { usePreferences } from "../utils/preferences";
+import "../styles/food-search.css";
 
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MACRO_FIELDS = ["protein_g", "carbs_g", "fat_g"];
 
 function FoodLog() {
   const savedUser = localStorage.getItem("user");
   const user = savedUser ? JSON.parse(savedUser) : null;
   const { plan: latestPlan } = useLatestPlan(user?.id);
+  const { preferences, error: preferencesError } = usePreferences(user?.id);
+  const [searchParams] = useSearchParams();
   const today = getToday();
-  const [entries, setEntries] = useState([]);
   const [mealName, setMealName] = useState("");
   const [calories, setCalories] = useState("");
   const [mealType, setMealType] = useState("lunch");
   const [loggedDate, setLoggedDate] = useState(today);
+  // The day on show. It keeps its last valid value while the date field is being typed in.
+  const [viewDate, setViewDate] = useState(today);
   const [loggedTime, setLoggedTime] = useState(getCurrentTime());
   const [protein, setProtein] = useState("");
   const [carbs, setCarbs] = useState("");
@@ -25,239 +39,322 @@ function FoodLog() {
   const [notes, setNotes] = useState("");
   const [photo, setPhoto] = useState(null);
   const [photoInputKey, setPhotoInputKey] = useState(0);
-  const [editingEntry, setEditingEntry] = useState(null);
   const [removePhoto, setRemovePhoto] = useState(false);
-  const [isLoading, setIsLoading] = useState(Boolean(user?.id));
+  const [showDetails, setShowDetails] = useState(false);
+  // The food last picked in the search. Database foods are per 100 g and scale with the amount.
+  const [pickedFood, setPickedFood] = useState(null);
+  const [amount, setAmount] = useState("100");
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [deletingEntry, setDeletingEntry] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [notice, setNotice] = useState(null);
+  const searchRef = useRef(null);
+  const nameRef = useRef(null);
+  const amountRef = useRef(null);
+  const formRef = useRef(null);
+  const detailsRef = useRef(null);
+  const noticeRef = useRef(null);
+
+  const day = useServerData(fetchFoodsByDate, user?.id, viewDate);
 
   useEffect(() => {
-    if (!user?.id) {
-      return;
+    if (searchParams.get("add") === "1") {
+      searchRef.current?.focus();
     }
+  }, [searchParams]);
 
-    let isCurrent = true;
-
-    async function loadFoods() {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const nextEntries = await fetchFoodsByDate(user.id, loggedDate);
-
-        if (isCurrent) {
-          setEntries(nextEntries);
-        }
-      } catch (requestError) {
-        if (isCurrent) {
-          setEntries([]);
-          setError(requestError.message || "Could not load food logs.");
-        }
-      } finally {
-        if (isCurrent) {
-          setIsLoading(false);
-        }
-      }
+  useEffect(() => {
+    if (notice) {
+      noticeRef.current?.focus();
     }
+  }, [notice]);
 
-    loadFoods();
+  useEffect(() => {
+    // The result list closes after a pick, so move the focus to the next step.
+    if (pickedFood?.per100g) {
+      amountRef.current?.focus();
+      amountRef.current?.select();
+    } else if (pickedFood) {
+      formRef.current?.focus();
+    }
+  }, [pickedFood]);
 
-    return () => {
-      isCurrent = false;
-    };
-  }, [user?.id, loggedDate]);
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
 
-  const totalCalories = useMemo(
-    () => entries.reduce((total, entry) => total + Number(entry.calories || 0), 0),
-    [entries]
-  );
+  const entries = day.data || [];
+  const totalCalories = entries.reduce((total, entry) => total + Number(entry.calories || 0), 0);
   const targetCalories = Number(latestPlan?.target_calories) || 0;
   const remainingCalories = targetCalories - totalCalories;
+  // An entry that already has macros keeps showing them, so editing it can't wipe them.
+  const showMacros = preferences.track_macros || hasMacros(editingEntry);
 
   async function handleSubmit(event) {
     event.preventDefault();
-    setError("");
+    setFormError("");
+    setNotice(null);
 
     const photoError = getPhotoError(photo);
 
     if (photoError) {
-      setError(photoError);
+      setFormError(photoError);
       return;
     }
 
     setIsSaving(true);
-    let savedFood = null;
     const foodData = {
       food_name: mealName.trim(),
       calories: Number(calories),
       meal_type: mealType,
       logged_date: loggedDate,
       logged_time: loggedTime,
-      protein_g: protein,
-      carbs_g: carbs,
-      fat_g: fat,
+      // Never save values the user can't see.
+      protein_g: showMacros ? protein : "",
+      carbs_g: showMacros ? carbs : "",
+      fat_g: showMacros ? fat : "",
       notes,
     };
 
     try {
-      savedFood = editingEntry
+      const savedFood = editingEntry
         ? await updateFoodEntry(editingEntry.id, user.id, foodData)
         : await createFoodEntry(user.id, foodData);
+      const { photoPath, warning } = await savePhotoChange(savedFood);
+      const saved = { ...savedFood, photo_path: photoPath };
 
-      if (editingEntry && removePhoto && !photo && editingEntry.photo_path) {
-        try {
-          await deleteFoodPhoto(savedFood.id, user.id);
-        } catch (photoDeleteError) {
-          setError(`Meal saved, but the photo was not removed: ${photoDeleteError.message}`);
-        }
-      }
-
-      if (photo) {
-        try {
-          await uploadFoodPhoto(savedFood.id, user.id, photo);
-        } catch (photoUploadError) {
-          // The meal itself is saved; keep it rather than inviting a duplicate resubmit.
-          setError(`Meal saved, but the photo was not attached: ${photoUploadError.message}`);
-        }
-      }
-
+      // The save is done here. The reload below reports its own errors, so nobody saves twice.
+      day.change((current, date) => [
+        ...current.filter((entry) => entry.id !== saved.id),
+        ...(saved.logged_date === date ? [saved] : []),
+      ]);
+      setNotice({ title: editingEntry ? "Changes saved" : "Meal saved", warning });
       resetForm();
-      setEntries(await fetchFoodsByDate(user.id, loggedDate));
+      day.reload();
     } catch (requestError) {
-      setError(
-        savedFood
-          ? "Meal saved, but the list could not refresh. Reload the page to see it."
-          : requestError.message || "Could not save your meal."
+      setFormError(
+        requestError instanceof TypeError
+          ? "We couldn't confirm the save. Check your connection and the list before trying again."
+          : getErrorText(requestError)
       );
+      // The server may have saved it even though the reply was lost, so show what it really holds.
+      day.reload();
     } finally {
       setIsSaving(false);
     }
   }
 
+  // The meal is already saved here, so a photo problem is only a warning.
+  async function savePhotoChange(savedFood) {
+    const photoPath = savedFood.photo_path;
+
+    try {
+      if (photo) {
+        const uploaded = await uploadFoodPhoto(savedFood.id, user.id, photo);
+        return { photoPath: uploaded.photo_path };
+      }
+
+      if (removePhoto && photoPath) {
+        await deleteFoodPhoto(savedFood.id, user.id);
+        return { photoPath: null };
+      }
+    } catch (photoError) {
+      return {
+        photoPath,
+        warning: `${photo ? "The photo was not added." : "The photo was not removed."} ${getErrorText(photoError)}`,
+      };
+    }
+
+    return { photoPath };
+  }
+
+  async function handleDelete() {
+    setIsDeleting(true);
+    setDeleteError("");
+
+    try {
+      await deleteFoodEntry(deletingEntry.id, user.id);
+
+      if (editingEntry?.id === deletingEntry.id) {
+        resetForm();
+      }
+
+      day.change((current) => current.filter((entry) => entry.id !== deletingEntry.id));
+      setNotice({ title: "Meal deleted" });
+      setDeletingEntry(null);
+      day.reload();
+    } catch (requestError) {
+      setDeleteError(getErrorText(requestError));
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
   function handleEdit(entry) {
-    setError("");
+    setFormError("");
+    setNotice(null);
     setEditingEntry(entry);
+    setPickedFood(null);
     setMealName(entry.food_name || "");
-    setCalories(String(entry.calories ?? ""));
+    fillNutrition(entry);
     setMealType(entry.meal_type || "lunch");
-    setLoggedDate(entry.logged_date);
+    changeDate(entry.logged_date);
     setLoggedTime(entry.logged_time || getCurrentTime());
-    setProtein(formatOptional(entry.protein_g));
-    setCarbs(formatOptional(entry.carbs_g));
-    setFat(formatOptional(entry.fat_g));
     setNotes(entry.notes || "");
     setPhoto(null);
     setRemovePhoto(false);
     setPhotoInputKey((key) => key + 1);
+    setShowDetails(Boolean(hasMacros(entry) || entry.notes || entry.photo_path));
+    nameRef.current?.focus();
   }
 
-  async function handleDelete(entryId) {
-    if (!window.confirm("Delete this meal?")) {
-      return;
+  function handlePick(food) {
+    setFormError("");
+    setNotice(null);
+    setPickedFood(food);
+    setAmount("100");
+    setMealName(food.food_name);
+    fillNutrition(food.per100g ? scaleNutrition(food, 100) : food);
+
+    if (showMacros && hasMacros(food)) {
+      setShowDetails(true);
     }
+  }
 
-    setError("");
+  function handleAmountChange(value) {
+    setAmount(value);
 
-    try {
-      await deleteFoodEntry(entryId, user.id);
+    if (Number(value) > 0) {
+      fillNutrition(scaleNutrition(pickedFood, Number(value)));
+    }
+  }
 
-      if (editingEntry?.id === entryId) {
-        resetForm();
-      }
+  function fillNutrition(food) {
+    setCalories(formatOptional(food.calories));
+    setProtein(formatOptional(food.protein_g));
+    setCarbs(formatOptional(food.carbs_g));
+    setFat(formatOptional(food.fat_g));
+  }
 
-      const nextEntries = await fetchFoodsByDate(user.id, loggedDate);
-      setEntries(nextEntries);
-    } catch (requestError) {
-      setError(requestError.message || "Could not delete this meal.");
+  function changeDate(value) {
+    setLoggedDate(value);
+
+    if (value) {
+      setViewDate(value);
     }
   }
 
   function resetForm() {
     setMealName("");
-    setCalories("");
+    fillNutrition({});
     setMealType("lunch");
     setLoggedTime(getCurrentTime());
-    setProtein("");
-    setCarbs("");
-    setFat("");
     setNotes("");
     setPhoto(null);
     setPhotoInputKey((key) => key + 1);
-    setEditingEntry(null);
     setRemovePhoto(false);
+    setShowDetails(false);
+    setPickedFood(null);
+    setEditingEntry(null);
+    setFormError("");
   }
 
-  if (!user) {
-    return <Navigate to="/login" replace />;
+  // The browser can't point at a wrong value inside a closed section, so open it first.
+  function revealInvalidField(event) {
+    if (detailsRef.current?.contains(event.target)) {
+      detailsRef.current.open = true;
+    }
   }
 
   return (
-    <main className="tracker-page food-log-page">
-      <section className="tracker-shell app-log-shell">
-        <TrackerHeader
-          title="Food Log"
-          subtitle="Log your meals and stay within your calorie target."
-        />
+    <main className="food-page">
+      <PageHeader
+        eyebrow={formatLongDate(viewDate)}
+        title="Food"
+        action={<Link className="food-page-link" to="/settings"><Settings size={18} aria-hidden="true" />Settings</Link>}
+      />
 
-        <div className="tracker-summary-grid app-log-metrics">
-          <TrackerMetric
-            icon={<Target size={26} />}
-            label="Daily target"
-            value={`${formatNumber(targetCalories)} kcal`}
-            detail="Selected date goal"
-            progress={targetCalories ? Math.min((totalCalories / targetCalories) * 100, 100) : 0}
-            tone="purple"
+      <Card>
+        <dl className="food-stats">
+          <Stat
+            label={remainingCalories >= 0 ? "Remaining" : "Over target"}
+            value={day.data && targetCalories ? `${formatNumber(Math.abs(remainingCalories))} kcal` : "--"}
           />
-          <TrackerMetric
-            icon={<Flame size={26} />}
-            label="Eaten"
-            value={`${formatNumber(totalCalories)} kcal`}
-            detail={loggedDate}
-            tone="green"
-          />
-          <TrackerMetric
-            icon={<Hourglass size={26} />}
-            label={remainingCalories >= 0 ? "Remaining" : "Exceeded"}
-            value={`${formatNumber(Math.abs(remainingCalories))} kcal`}
-            detail={remainingCalories >= 0 ? "Left for this date" : "Over target"}
-            tone="yellow"
-          />
-        </div>
+          <Stat label="Eaten" value={day.data ? `${formatNumber(totalCalories)} kcal` : "--"} />
+          <Stat label="Target" value={targetCalories ? `${formatNumber(targetCalories)} kcal` : "--"} />
+        </dl>
+        {day.data && <ProgressBar value={totalCalories} target={targetCalories} label="Daily target · kcal" />}
+      </Card>
 
-        {error && <p className="app-log-alert" role="alert">{error}</p>}
-        {isLoading && <p className="app-log-empty">Loading food logs...</p>}
+      <div ref={noticeRef} tabIndex={-1} className="food-notice">
+        {notice && (
+          <StatusBanner
+            tone={notice.warning ? "warning" : "info"}
+            title={notice.title}
+            onDismiss={() => setNotice(null)}
+          >
+            {notice.warning}
+          </StatusBanner>
+        )}
+      </div>
 
-        <section className="app-log-grid">
-          <form className="tracker-form app-log-form" onSubmit={handleSubmit}>
-            <div className="app-log-card-heading">
-              <span className="app-log-icon tone-green" aria-hidden="true"><Utensils size={26} /></span>
-              <div>
-                <h2>{editingEntry ? "Edit Meal" : "Add Meal"}</h2>
-                <p>{editingEntry ? `Editing ${editingEntry.food_name}` : "What did you eat?"}</p>
-              </div>
-            </div>
+      <div className="food-grid">
+        <Card>
+          <h2>{editingEntry ? "Edit meal" : "Add meal"}</h2>
+          <FoodSearch userId={user.id} onPick={handlePick} inputRef={searchRef} />
 
+          <form
+            ref={formRef}
+            tabIndex={-1}
+            className="food-form"
+            aria-label="Meal details"
+            onSubmit={handleSubmit}
+            onInvalidCapture={revealInvalidField}
+          >
             <label>
               Meal name
               <input
+                ref={nameRef}
                 type="text"
                 value={mealName}
                 maxLength={100}
                 onChange={(event) => setMealName(event.target.value)}
-                placeholder="e.g. Chicken rice, Salad, Protein shake"
+                placeholder="e.g. Chicken rice"
                 required
               />
             </label>
-            <div className="app-form-row">
+            {pickedFood?.per100g && (
+              <label>
+                Amount (g)
+                <input
+                  ref={amountRef}
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  max="10000"
+                  step="any"
+                  value={amount}
+                  onChange={(event) => handleAmountChange(event.target.value)}
+                  required
+                />
+                <span className="food-hint">Changing the amount updates the values. Estimate — check the label.</span>
+              </label>
+            )}
+            <div className="food-form-row">
               <label>
                 Calories (kcal)
                 <input
                   type="number"
+                  inputMode="decimal"
                   min="1"
                   max="10000"
+                  step="any"
                   value={calories}
                   onChange={(event) => setCalories(event.target.value)}
-                  placeholder="e.g. 520"
+                  placeholder="520"
                   required
                 />
               </label>
@@ -271,162 +368,248 @@ function FoodLog() {
                 </select>
               </label>
             </div>
-            <div className="app-form-row">
+            <div className="food-form-row">
               <label>
                 Date
-                <input
-                  type="date"
-                  value={loggedDate}
-                  onChange={(event) => setLoggedDate(event.target.value)}
-                  required
-                />
+                <input type="date" value={loggedDate} onChange={(event) => changeDate(event.target.value)} required />
               </label>
               <label>
                 Time
-                <input
-                  type="time"
-                  value={loggedTime}
-                  onChange={(event) => setLoggedTime(event.target.value)}
-                  required
-                />
+                <input type="time" value={loggedTime} onChange={(event) => setLoggedTime(event.target.value)} required />
               </label>
             </div>
-            <div className="app-form-row">
-              <label>
-                Protein (g)
-                <input type="number" min="0" max="1000" step="0.1" value={protein} onChange={(event) => setProtein(event.target.value)} placeholder="Optional" />
-              </label>
-              <label>
-                Carbs (g)
-                <input type="number" min="0" max="1000" step="0.1" value={carbs} onChange={(event) => setCarbs(event.target.value)} placeholder="Optional" />
-              </label>
-              <label>
-                Fat (g)
-                <input type="number" min="0" max="1000" step="0.1" value={fat} onChange={(event) => setFat(event.target.value)} placeholder="Optional" />
-              </label>
-            </div>
-            <label>
-              Notes
-              <input
-                type="text"
-                value={notes}
-                maxLength={500}
-                onChange={(event) => setNotes(event.target.value)}
-                placeholder="Optional note"
-              />
-            </label>
-            <label className="app-upload-placeholder">
-              Food photo
-              <input
-                key={photoInputKey}
-                type="file"
-                accept={PHOTO_TYPES.join(",")}
-                onChange={(event) => setPhoto(event.target.files?.[0] || null)}
-              />
-              <span>{getPhotoFieldText(photo, editingEntry)}</span>
-            </label>
-            {editingEntry?.photo_path && !photo && (
-              <label className="app-log-checkbox">
-                <input
-                  type="checkbox"
-                  checked={removePhoto}
-                  onChange={(event) => setRemovePhoto(event.target.checked)}
-                />
-                Remove current photo
-              </label>
-            )}
-            <div className="app-log-form-actions">
-              <button type="submit" disabled={isSaving}>
-                {isSaving ? "Saving..." : editingEntry ? "Save Changes" : "Add Meal"}
-              </button>
+            <details
+              ref={detailsRef}
+              open={showDetails}
+              onToggle={(event) => setShowDetails(event.currentTarget.open)}
+            >
+              <summary>More details (optional)</summary>
+              <div className="food-more-fields">
+                {showMacros && (
+                  <div className="food-form-row food-form-row--three">
+                    <MacroInput label="Protein (g)" value={protein} onChange={setProtein} />
+                    <MacroInput label="Carbs (g)" value={carbs} onChange={setCarbs} />
+                    <MacroInput label="Fat (g)" value={fat} onChange={setFat} />
+                  </div>
+                )}
+                {!showMacros && preferencesError && (
+                  <p className="food-hint">{preferencesError} Protein, carbs and fat are hidden for now.</p>
+                )}
+                <label>
+                  Notes
+                  <input type="text" value={notes} maxLength={500} onChange={(event) => setNotes(event.target.value)} />
+                </label>
+                <label>
+                  Food photo
+                  <input
+                    key={photoInputKey}
+                    type="file"
+                    accept={PHOTO_TYPES.join(",")}
+                    onChange={(event) => setPhoto(event.target.files?.[0] || null)}
+                  />
+                  <span className="food-hint">
+                    {editingEntry?.photo_path ? "A new photo replaces the current one." : "JPG, PNG or WebP, up to 5 MB."}
+                  </span>
+                </label>
+                {editingEntry?.photo_path && !photo && (
+                  <label className="food-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={removePhoto}
+                      onChange={(event) => setRemovePhoto(event.target.checked)}
+                    />
+                    Remove current photo
+                  </label>
+                )}
+              </div>
+            </details>
+            {formError && <StatusBanner tone="error" title={formError} />}
+            <div className="food-actions">
+              <Button type="submit" icon={editingEntry ? <Save /> : <Plus />} disabled={isSaving}>
+                {isSaving ? "Saving…" : editingEntry ? "Save changes" : "Add meal"}
+              </Button>
               {editingEntry && (
-                <button type="button" className="app-log-cancel" onClick={resetForm} disabled={isSaving}>
-                  Cancel
-                </button>
+                <Button variant="secondary" onClick={resetForm} disabled={isSaving}>Cancel</Button>
               )}
             </div>
           </form>
+        </Card>
 
-          <TrackerList
-            title="Meals"
-            total={`${formatNumber(totalCalories)} kcal`}
+        <Card>
+          <h2>Meals on {formatLongDate(viewDate)}</h2>
+          {day.data && day.error && (
+            <StatusBanner tone="warning" title="Couldn't refresh this list" onRetry={day.reload}>
+              {day.error} The list may be out of date.
+            </StatusBanner>
+          )}
+          <DataState
+            status={day.status === "ready" && entries.length === 0 ? "empty" : day.status}
             emptyText="No meals logged for this date."
-            entries={entries}
-            editingId={editingEntry?.id}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-          />
-        </section>
-      </section>
+            errorText={day.error}
+            onRetry={day.reload}
+          >
+            <ul className="food-list">
+              {entries.map((entry) => (
+                <MealEntry
+                  key={entry.id}
+                  entry={entry}
+                  isEditing={entry.id === editingEntry?.id}
+                  onEdit={() => handleEdit(entry)}
+                  onDelete={() => {
+                    setDeleteError("");
+                    setDeletingEntry(entry);
+                  }}
+                />
+              ))}
+            </ul>
+          </DataState>
+        </Card>
+      </div>
+
+      <Dialog open={Boolean(deletingEntry)} title="Delete this meal?" onClose={() => setDeletingEntry(null)}>
+        <p>{deletingEntry?.food_name} on {deletingEntry && formatLongDate(deletingEntry.logged_date)} will be removed for good.</p>
+        {deleteError && <StatusBanner tone="error" title={deleteError} />}
+        <div className="food-actions">
+          <Button icon={<Trash2 />} onClick={handleDelete} disabled={isDeleting}>{isDeleting ? "Deleting…" : "Delete"}</Button>
+          <Button variant="secondary" onClick={() => setDeletingEntry(null)}>Keep it</Button>
+        </div>
+      </Dialog>
     </main>
   );
 }
 
-function TrackerHeader({ title, subtitle }) {
+function Stat({ label, value }) {
   return (
-    <header className="tracker-header app-log-header">
-      <div>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-      </div>
-      <Link to="/dashboard"><LayoutDashboard size={18} aria-hidden="true" />Dashboard</Link>
-    </header>
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
   );
 }
 
-function TrackerMetric({ icon, label, value, detail, progress, tone = "green" }) {
+function MacroInput({ label, value, onChange }) {
   return (
-    <article className={`tracker-metric app-log-metric tone-${tone}`}>
-      <i aria-hidden="true">{icon}</i>
-      <span>{label}</span>
-      <strong>{value}</strong>
-      {detail && <small>{detail}</small>}
-      {progress !== undefined && (
-        <div className="app-log-progress">
-          <b style={{ width: `${progress}%` }} />
-          <em>{formatNumber(progress)}%</em>
-        </div>
-      )}
-    </article>
+    <label>
+      {label}
+      <input
+        type="number"
+        inputMode="decimal"
+        min="0"
+        max="1000"
+        step="any"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
   );
 }
 
-function TrackerList({ title, total, entries, emptyText, editingId, onEdit, onDelete }) {
+function MealEntry({ entry, isEditing, onEdit, onDelete }) {
+  const hiddenName = <span className="food-visually-hidden"> {entry.food_name}</span>;
+
   return (
-    <section className="tracker-list app-log-list">
-      <div className="app-log-list-header">
-        <h2>{title}</h2>
-        <span>Total: {total}</span>
-      </div>
-      {entries.length === 0 ? (
-        <p className="app-log-empty">{emptyText}</p>
+    <li className={isEditing ? "is-editing" : ""}>
+      {entry.photo_path ? (
+        <img src={`${API_BASE_URL}/api/uploads/${entry.photo_path}`} alt="" />
       ) : (
-        entries.map((entry) => (
-          <article className={`app-log-entry${entry.id === editingId ? " is-editing" : ""}`} key={entry.id}>
-            {entry.photo_path ? (
-              <img className="app-log-entry-photo" src={getPhotoUrl(entry.photo_path)} alt={entry.food_name} />
-            ) : (
-              <span className="app-log-entry-icon" aria-hidden="true">{getMealIcon(entry.food_name)}</span>
-            )}
-            <div>
-              <strong>{entry.food_name}</strong>
-              <small>{formatMealMeta(entry)}</small>
-              {entry.notes && <small>{entry.notes}</small>}
-            </div>
-            <span>{formatNumber(entry.calories)} kcal</span>
-            <div className="app-log-entry-actions">
-              <button type="button" onClick={() => onEdit(entry)} aria-label={`Edit ${entry.food_name}`}>
-                Edit
-              </button>
-              <button type="button" onClick={() => onDelete(entry.id)} aria-label={`Delete ${entry.food_name}`}>
-                Delete
-              </button>
-            </div>
-          </article>
-        ))
+        <span className="food-list-icon" aria-hidden="true">{getMealIcon(entry.food_name)}</span>
       )}
-    </section>
+      <div className="food-list-text">
+        <strong>{entry.food_name}</strong>
+        <small>{formatMealMeta(entry)}</small>
+        {entry.notes && <small>{entry.notes}</small>}
+      </div>
+      <span className="food-list-value">{formatNumber(entry.calories)} kcal</span>
+      <div className="food-list-actions">
+        <Button variant="ghost" onClick={onEdit}>Edit{hiddenName}</Button>
+        <Button variant="ghost" onClick={onDelete}>Delete{hiddenName}</Button>
+      </div>
+    </li>
   );
+}
+
+// Loads server data for one key. A failed reload keeps the last good data and reports the error next to it.
+// Same helper as in the Workout, Weight and Calendar pages.
+function useServerData(load, userId, key) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState({ key: null, attempt: 0, data: null, error: "" });
+
+  useEffect(() => {
+    if (!userId || !key) {
+      return;
+    }
+
+    let isCurrent = true;
+
+    load(userId, key).then(
+      (data) => {
+        if (isCurrent) {
+          setResult({ key, attempt, data, error: "" });
+        }
+      },
+      (requestError) => {
+        if (isCurrent) {
+          setResult((previous) => ({
+            key,
+            attempt,
+            data: previous.key === key ? previous.data : null,
+            error: getErrorText(requestError),
+          }));
+        }
+      }
+    );
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [load, userId, key, attempt]);
+
+  const data = result.key === key ? result.data : null;
+  const error = result.key === key && result.attempt === attempt ? result.error : "";
+
+  return {
+    data,
+    error,
+    status: data ? "ready" : error ? "error" : "loading",
+    reload: () => setAttempt((value) => value + 1),
+    change: (update) =>
+      setResult((previous) =>
+        previous.data ? { ...previous, data: update(previous.data, previous.key) } : previous
+      ),
+  };
+}
+
+// fetch() rejects with a TypeError when the server can't be reached.
+function getErrorText(error) {
+  return error instanceof TypeError
+    ? "Can't reach CutSmart. Check your connection."
+    : error.message || "Something went wrong.";
+}
+
+function hasMacros(food) {
+  return MACRO_FIELDS.some((field) => food?.[field] !== null && food?.[field] !== undefined);
+}
+
+// Turns values per 100 g into values for this amount. A value the database doesn't have stays empty.
+function scaleNutrition(food, grams) {
+  const scale = (value, decimals) =>
+    value === null || value === undefined ? null : Number(((value * grams) / 100).toFixed(decimals));
+
+  return {
+    calories: scale(food.calories, 0),
+    protein_g: scale(food.protein_g, 1),
+    carbs_g: scale(food.carbs_g, 1),
+    fat_g: scale(food.fat_g, 1),
+  };
+}
+
+function formatLongDate(dateString) {
+  return new Date(`${dateString}T00:00:00`).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).replace(",", "");
 }
 
 function getMealIcon(mealName = "") {
@@ -455,23 +638,15 @@ function formatMealMeta(entry) {
   return [label, time, ...macros].join(" · ");
 }
 
-function getPhotoUrl(photoPath) {
-  if (!photoPath) {
-    return "";
-  }
-
-  return `${API_BASE_URL}/api/uploads/${photoPath}`;
-}
-
 async function fetchFoodsByDate(userId, loggedDate) {
   const response = await apiFetch(`${API_BASE_URL}/api/foods/${userId}?date=${loggedDate}`);
   const data = await response.json().catch(() => ({
     success: false,
-    message: `Food API returned status ${response.status}.`,
+    message: `Your meals are not available right now (error ${response.status}).`,
   }));
 
   if (!response.ok || data.success === false) {
-    throw new Error(data.message || "Could not load food logs.");
+    throw new Error(data.message || "Could not load your meals.");
   }
 
   return Array.isArray(data.foods) ? data.foods : [];
@@ -490,7 +665,7 @@ async function createFoodEntry(userId, foodData) {
   });
   const data = await response.json().catch(() => ({
     success: false,
-    message: `Create food API returned status ${response.status}.`,
+    message: `We couldn't confirm the save (error ${response.status}). Check the list before trying again.`,
   }));
 
   if (!response.ok || data.success === false) {
@@ -513,7 +688,7 @@ async function updateFoodEntry(foodId, userId, foodData) {
   });
   const data = await response.json().catch(() => ({
     success: false,
-    message: `Update food API returned status ${response.status}.`,
+    message: `We couldn't confirm your changes (error ${response.status}). Check the list before trying again.`,
   }));
 
   if (!response.ok || data.success === false) {
@@ -533,24 +708,12 @@ async function deleteFoodPhoto(foodId, userId) {
   });
   const data = await response.json().catch(() => ({
     success: false,
-    message: `Delete photo API returned status ${response.status}.`,
+    message: `The server answered with error ${response.status}.`,
   }));
 
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Could not remove the food photo.");
   }
-}
-
-function getPhotoFieldText(photo, editingEntry) {
-  if (photo) {
-    return photo.name;
-  }
-
-  if (editingEntry?.photo_path) {
-    return "Choose a new photo to replace the current one.";
-  }
-
-  return "Optional photo for this meal.";
 }
 
 function formatOptional(value) {
@@ -584,7 +747,7 @@ async function uploadFoodPhoto(foodId, userId, photo) {
   });
   const data = await response.json().catch(() => ({
     success: false,
-    message: `Photo upload API returned status ${response.status}.`,
+    message: `The server answered with error ${response.status}.`,
   }));
 
   if (!response.ok || data.success === false) {
@@ -604,7 +767,7 @@ async function deleteFoodEntry(foodId, userId) {
   });
   const data = await response.json().catch(() => ({
     success: false,
-    message: `Delete food API returned status ${response.status}.`,
+    message: `We couldn't confirm the delete (error ${response.status}).`,
   }));
 
   if (!response.ok || data.success === false) {
