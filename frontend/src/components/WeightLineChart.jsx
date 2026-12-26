@@ -1,4 +1,8 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { addDays } from "../utils/dateUtils";
+import "../styles/goals.css";
+
+const DAY_MS = 86400000;
 
 function WeightLineChart({
   entries,
@@ -11,8 +15,32 @@ function WeightLineChart({
 }) {
   const chartId = useId().replace(/:/g, "");
   const chartEntries = entries.length > 0 ? entries : sampleWhenEmpty ? getSampleEntries() : [];
+  const svgRef = useRef(null);
+  const [size, setSize] = useState({ width: 720, height: compact ? 190 : 300 });
+  const isEmpty = chartEntries.length === 0;
 
-  if (chartEntries.length === 0) {
+  // Draw at the real pixel size, so points and tooltips stay readable on a phone.
+  useEffect(() => {
+    if (isEmpty) {
+      return;
+    }
+
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      const width = Math.round(contentRect.width);
+      const height = Math.round(contentRect.height);
+
+      if (width > 0 && height > 0) {
+        setSize((previous) =>
+          previous.width === width && previous.height === height ? previous : { width, height }
+        );
+      }
+    });
+    observer.observe(svgRef.current);
+
+    return () => observer.disconnect();
+  }, [isEmpty]);
+
+  if (isEmpty) {
     return (
       <div className={compact ? "weight-chart-wrap weight-chart-compact-wrap" : "weight-chart-wrap"}>
         <div className="weight-chart-empty-state">{emptyText}</div>
@@ -24,15 +52,16 @@ function WeightLineChart({
   const min = Math.min(...values);
   const max = Math.max(...values);
   const range = max - min || 1;
-  const chartWidth = 720;
-  const chartHeight = compact ? 190 : 300;
-  const padding = compact
-    ? { left: 32, right: 24, top: 24, bottom: 28 }
-    : { left: 50, right: 30, top: 30, bottom: 45 };
+  const { width: chartWidth, height: chartHeight } = size;
+  const padding = { left: 14, right: 14, top: 22, bottom: 22 };
+  const firstDate = chartEntries[0].logged_date;
+  const lastDate = chartEntries[chartEntries.length - 1].logged_date;
+  const totalDays = getDaysBetween(firstDate, lastDate);
   const innerWidth = chartWidth - padding.left - padding.right;
   const innerHeight = chartHeight - padding.top - padding.bottom;
   const pointList = values.map((value, index) => {
-    const xRatio = values.length === 1 ? 0.5 : index / Math.max(values.length - 1, 1);
+    // Entries sit where their date falls, so a long gap looks like a long gap.
+    const xRatio = totalDays > 0 ? getDaysBetween(firstDate, chartEntries[index].logged_date) / totalDays : 0.5;
     const yRatio = (value - min) / range;
     const x = clamp(padding.left + xRatio * innerWidth, padding.left, chartWidth - padding.right);
     const y = clamp(
@@ -71,10 +100,13 @@ function WeightLineChart({
         </div>
       )}
       <svg
+        ref={svgRef}
         className="weight-line-chart"
+        role="group"
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
         preserveAspectRatio="xMidYMid meet"
         aria-label="Weight trend line graph"
+        aria-describedby={`${chartId}-summary`}
       >
         <defs>
           <filter id={`${chartId}-marker-glow`} x="-80%" y="-80%" width="260%" height="260%">
@@ -105,14 +137,14 @@ function WeightLineChart({
           {pointList.length > 1 && <polyline points={points} />}
         </g>
         <g className="weight-chart-markers">
-          {pointList.map((point) => (
+          {pointList.map((point, index) => (
             <g
               className="weight-chart-marker"
-              key={`${point.entry.logged_date}-${point.value}`}
+              key={point.entry.id ?? index}
               tabIndex="0"
               style={{ "--marker-glow": `url(#${chartId}-marker-glow)` }}
             >
-              <circle cx={point.x} cy={point.y} r={compact ? "6" : "7"} />
+              <circle cx={point.x} cy={point.y} r={compact ? "5" : "7"} />
               <g className="weight-chart-tooltip" transform={`translate(${point.tooltipX} ${point.tooltipY})`}>
                 <rect width="116" height="42" rx="12" />
                 <text x="58" y="17">{formatNumber(point.value)} kg</text>
@@ -125,13 +157,47 @@ function WeightLineChart({
       </svg>
       {!compact && (
         <div className="weight-chart-x-axis">
-          {chartEntries.map((entry) => (
-            <span key={entry.logged_date}>{formatShortDate(entry.logged_date)}</span>
+          {getAxisDates(firstDate, totalDays).map((date) => (
+            <span key={date}>{formatShortDate(date)}</span>
           ))}
         </div>
       )}
+      {hasRealEntries && (
+        <p id={`${chartId}-summary`} className="goal-sr-only">{getSummary(chartEntries)}</p>
+      )}
     </div>
   );
+}
+
+// Both dates are read as UTC midnight, so daylight-saving changes cannot shift a day.
+function getDaysBetween(startDate, endDate) {
+  return Math.round((Date.parse(endDate) - Date.parse(startDate)) / DAY_MS);
+}
+
+// Up to four evenly spaced dates, matching the evenly spaced labels below the chart.
+function getAxisDates(firstDate, totalDays) {
+  const gaps = Math.min(3, totalDays);
+  return Array.from({ length: gaps + 1 }, (_, index) =>
+    addDays(firstDate, gaps ? Math.round((totalDays * index) / gaps) : 0)
+  );
+}
+
+// For screen readers, e.g. "78.4 kg on 25 Dec, down 1.6 kg since 28 Nov".
+function getSummary(entries) {
+  const first = entries[0];
+  const last = entries[entries.length - 1];
+  const latest = `${formatNumber(last.weight_kg)} kg on ${formatShortDate(last.logged_date)}`;
+
+  if (entries.length === 1) {
+    return `${latest}.`;
+  }
+
+  const change = Number(last.weight_kg) - Number(first.weight_kg);
+  const trend = Math.abs(change) < 0.05
+    ? "no change"
+    : `${change > 0 ? "up" : "down"} ${formatNumber(Math.abs(change))} kg`;
+
+  return `${latest}, ${trend} since ${formatShortDate(first.logged_date)}.`;
 }
 
 function clamp(value, min, max) {

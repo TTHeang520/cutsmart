@@ -1,38 +1,427 @@
-import { apiFetch, API_BASE_URL, clearLocalAccountData } from "../utils/api";
-import { addDays, getToday, getWeekDates } from "../utils/dateUtils";
-import { calculateStreak, fetchDailyActivity, formatDayCount } from "../utils/activityUtils";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import HeroMascot from "../components/HeroMascot";
-import ConfirmStartJourneyModal from "../components/ConfirmStartJourneyModal";
-import WeightLineChart from "../components/WeightLineChart";
+import { Check, Dumbbell, Plus, Utensils } from "lucide-react";
 import dashboardMascot from "../assets/companions/dashboard_mascot.webp";
-import { getJourneyTheme } from "../data/journeyThemes";
+import WeightLineChart from "../components/WeightLineChart";
+import Card from "../components/ui/Card";
+import DataState from "../components/ui/DataState";
+import PageHeader from "../components/ui/PageHeader";
+import ProgressBar from "../components/ui/ProgressBar";
+import StatusBanner from "../components/ui/StatusBanner";
+import { getEnergySummary, getPlanTheme } from "../data/planThemes";
+import { calculateStreak, fetchDailyActivity } from "../utils/activityUtils";
+import { apiFetch, clearLocalAccountData } from "../utils/api";
+import { addDays, getToday, getWeekDates } from "../utils/dateUtils";
+import { cachePlan, fetchLatestPlan, readCachedPlan } from "../utils/latestPlan";
+import { getGoalLabel } from "../utils/planRules";
+import { usePreferences } from "../utils/preferences";
 import { getWeightStats } from "../utils/weightUtils";
-import { useLatestPlan } from "../utils/latestPlan";
+import "../styles/goals.css";
+
+const macros = [
+  { field: "protein_g", label: "Protein (g)", tone: "accent" },
+  { field: "carbs_g", label: "Carbs (g)", tone: "carbs" },
+  { field: "fat_g", label: "Fat (g)", tone: "fat" },
+];
 
 function Dashboard() {
-  const navigate = useNavigate();
-  const savedUser = localStorage.getItem("user");
-  const user = savedUser ? JSON.parse(savedUser) : null;
+  const user = JSON.parse(localStorage.getItem("user") || "null");
   const userId = user?.id;
-  const { plan: latestPlan, isChecking: isCheckingPlan } = useLatestPlan(userId);
-  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
-  const [isPlanDetailsOpen, setIsPlanDetailsOpen] = useState(false);
-  const [isStartJourneyConfirmOpen, setIsStartJourneyConfirmOpen] = useState(false);
-  const [weightHistory, setWeightHistory] = useState([]);
-  // The journey holds the real starting weight; the plan's current weight changes when the plan is modified.
-  const [weightJourney, setWeightJourney] = useState(null);
-  const [caloriesEaten, setCaloriesEaten] = useState(0);
-  const [caloriesBurned, setCaloriesBurned] = useState(0);
-  const [activityDays, setActivityDays] = useState([]);
-  const profileMenuRef = useRef(null);
   const today = getToday();
-  const strategy = latestPlan?.strategy || "balanced";
-  const theme = getJourneyTheme(strategy);
-  const weightStats = getWeightStats({ weights: weightHistory, plan: latestPlan, journey: weightJourney });
-  const streak = calculateStreak(activityDays, today);
-  const week = getWeekSummary(activityDays, today, latestPlan);
+  const planData = useServerData(loadPlan, userId, today);
+  const foods = useServerData(loadFoods, userId, today);
+  const exercises = useServerData(loadExercises, userId, today);
+  const weights = useServerData(loadWeights, userId, today);
+  const activity = useServerData(loadActivity, userId, today);
+  const progress = useServerData(loadProgress, userId, today);
+  const { preferences } = usePreferences(userId);
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // First-time users (the server says there is no plan) start on the Welcome page.
+  if (planData.data?.isMissing) {
+    return <Navigate to="/welcome" replace />;
+  }
+
+  const plan = planData.data?.plan || readCachedPlan(userId);
+
+  // One retry reloads everything that failed: an outage usually hits all of them.
+  function retryFailed() {
+    [planData, foods, exercises, weights, activity, progress]
+      .filter((source) => source.status === "error")
+      .forEach((source) => source.reload());
+  }
+
+  return (
+    <main className="goal-page">
+      <PageHeader
+        eyebrow={`Today · ${formatDate(today, { weekday: "long", day: "numeric", month: "long" })}`}
+        title={`${getGreeting()}, ${user.username || "there"}`}
+        action={<AccountMenu user={user} />}
+      />
+
+      <DataState
+        status={plan ? "ready" : planData.status}
+        errorText="We couldn't load your plan."
+        onRetry={retryFailed}
+      >
+        {plan && (
+          <div className="goal-dashboard">
+            <div className="goal-column">
+              <IntakeCard
+                plan={plan}
+                foods={foods}
+                isTrackingMacros={preferences.track_macros}
+                onRetry={retryFailed}
+              />
+              <nav className="goal-quick-add" aria-label="Quick add">
+                <Link className="cs-button cs-button--primary" to="/food-log?add=1"><Plus size={18} aria-hidden="true" />Add meal</Link>
+                <Link className="cs-button cs-button--secondary" to="/exercise-log?add=1"><Plus size={18} aria-hidden="true" />Workout</Link>
+                <Link className="cs-button cs-button--secondary" to="/weight-track?add=1"><Plus size={18} aria-hidden="true" />Weight</Link>
+              </nav>
+              <ProgressNotice userId={userId} progress={progress.data} />
+              <ActivityCard plan={plan} foods={foods} exercises={exercises} onRetry={retryFailed} />
+            </div>
+
+            <div className="goal-column">
+              <WeightCard plan={plan} weights={weights} onRetry={retryFailed} />
+              <WeekCard plan={plan} activity={activity} today={today} onRetry={retryFailed} />
+              <Card>
+                <div className="goal-card-heading">
+                  <h2>Your plan</h2>
+                  <Link className="goal-link" to="/plan">View plan</Link>
+                </div>
+                <p>{getPlanLine(plan)}</p>
+              </Card>
+              <Companion foods={foods.data} exercises={exercises.data} />
+            </div>
+          </div>
+        )}
+      </DataState>
+    </main>
+  );
+}
+
+function AccountMenu({ user }) {
+  const navigate = useNavigate();
+  const [isOpen, setIsOpen] = useState(false);
+  const [error, setError] = useState("");
+  const menuRef = useRef(null);
+  const buttonRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    function handlePointer(event) {
+      if (!menuRef.current?.contains(event.target)) {
+        setIsOpen(false);
+      }
+    }
+
+    function handleKey(event) {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [isOpen]);
+
+  async function handleLogout() {
+    setError("");
+
+    try {
+      const response = await apiFetch("/api/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Logout failed");
+    } catch {
+      setError("Could not log out. Check your connection and try again.");
+      return;
+    }
+
+    clearLocalAccountData();
+    navigate("/login");
+  }
+
+  return (
+    <div className="goal-account" ref={menuRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="goal-avatar"
+        aria-label="Account menu"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        {(user.username || user.email || "U").charAt(0).toUpperCase()}
+      </button>
+      {isOpen && (
+        <div className="goal-account-menu">
+          <p><strong>{user.username || "CutSmart user"}</strong>{user.email && <span>{user.email}</span>}</p>
+          <Link to="/calendar">Calendar</Link>
+          <Link to="/journey-history">Journey history</Link>
+          <Link to="/settings">Settings</Link>
+          <button type="button" onClick={handleLogout}>Log out</button>
+          {error && <p role="alert">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IntakeCard({ plan, foods, isTrackingMacros, onRetry }) {
+  const target = Number(plan.target_calories);
+  const eaten = sumBy(foods.data, "calories");
+  const difference = Math.round(target) - Math.round(eaten);
+  const energy = getEnergySummary(plan);
+  const mealsWithoutMacros = (foods.data || []).filter((food) =>
+    macros.some(({ field }) => food[field] === null || food[field] === undefined)
+  ).length;
+
+  return (
+    <Card tone="raised">
+      <div className="goal-card-heading">
+        <h2>Your daily intake</h2>
+        <span className="goal-pill">{getGoalLabel(plan.goal)}</span>
+      </div>
+      <DataState status={foods.status} errorText="We couldn't load today's meals." onRetry={onRetry}>
+        <p className={difference < 0 ? "goal-hero is-over" : "goal-hero"}>
+          <strong>{formatNumber(Math.abs(difference))}</strong>{" "}
+          {difference < 0 ? "kcal over your target" : `kcal ${getPlanTheme(plan).remaining}`}
+        </p>
+        <ProgressBar label="Eaten today (kcal)" value={Math.round(eaten)} target={Math.round(target)} />
+        {isTrackingMacros && (
+          <div className="goal-macros">
+            {macros.map(({ field, label, tone }) => (
+              <ProgressBar
+                key={field}
+                label={label}
+                tone={tone}
+                value={Math.round(sumBy(foods.data, field))}
+                target={Number(plan[field])}
+              />
+            ))}
+          </div>
+        )}
+        {isTrackingMacros && mealsWithoutMacros > 0 && (
+          <p className="goal-help">
+            {mealsWithoutMacros} {mealsWithoutMacros === 1 ? "meal has" : "meals have"} missing macros, so these totals are too low.
+          </p>
+        )}
+      </DataState>
+      <p className="goal-target-line">
+        <span>Daily target <strong>{formatNumber(target)} kcal</strong></span>
+        <span>{plan.goal === "maintain" ? energy.value : <>{energy.label} <strong>{energy.value}</strong></>}</span>
+      </p>
+    </Card>
+  );
+}
+
+// The server compares the last four weeks of weights with the goal.
+function ProgressNotice({ userId, progress }) {
+  const key = `cutsmart_progress_dismissed_${userId}`;
+  const signature = `${progress?.goal}-${progress?.status}`;
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(key));
+
+  if (!["too_fast", "off_track"].includes(progress?.status) || dismissed === signature) {
+    return null;
+  }
+
+  return (
+    <StatusBanner
+      tone="warning"
+      title={progress.status === "too_fast" ? "Your weight is changing quickly" : "Your weight is moving away from your goal"}
+      onDismiss={() => {
+        sessionStorage.setItem(key, signature);
+        setDismissed(signature);
+      }}
+    >
+      {progress.message}
+    </StatusBanner>
+  );
+}
+
+function ActivityCard({ plan, foods, exercises, onRetry }) {
+  const status = combineStatus(foods, exercises);
+  const meals = foods.data || [];
+  const workouts = exercises.data || [];
+  const burned = sumBy(workouts, "calories_burned");
+  const burnTarget = Number(plan.exercise_deficit) || 0;
+  const entries = [
+    ...meals.map((food) => ({
+      key: `food-${food.id}`,
+      Icon: Utensils,
+      title: food.food_name,
+      detail: formatLabel(food.meal_type),
+      time: food.logged_time,
+      value: formatNumber(food.calories),
+      unit: "kcal",
+    })),
+    ...workouts.map((workout) => ({
+      key: `workout-${workout.id}`,
+      Icon: Dumbbell,
+      title: workout.exercise_name,
+      detail: `${formatNumber(workout.duration_minutes)} min`,
+      time: workout.logged_time,
+      value: formatNumber(workout.calories_burned),
+      unit: "kcal burned",
+    })),
+  ].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+
+  return (
+    <Card>
+      <div className="goal-card-heading">
+        <h2>Today&rsquo;s activity</h2>
+        {status === "ready" && (
+          <span className="goal-muted">
+            {formatCount(meals.length, "meal")} · {formatCount(workouts.length, "workout")}
+          </span>
+        )}
+      </div>
+      <DataState
+        status={status === "ready" && entries.length === 0 ? "empty" : status}
+        emptyText="Nothing logged yet today. Your first meal or workout will show here."
+        errorText="We couldn't load today's activity."
+        onRetry={onRetry}
+      >
+        <ul className="goal-entries">
+          {entries.map(({ key, Icon, title, detail, time, value, unit }) => (
+            <li key={key}>
+              <span className="goal-entry-icon"><Icon size={18} aria-hidden="true" /></span>
+              <span className="goal-entry-text"><strong>{title}</strong><small>{detail} · {String(time).slice(0, 5)}</small></span>
+              <span className="goal-entry-value"><strong>{value}</strong><small>{unit}</small></span>
+            </li>
+          ))}
+        </ul>
+      </DataState>
+      {status === "ready" && burnTarget > 0 && (
+        <p className="goal-help">
+          {burned >= burnTarget
+            ? `Workout target reached: ${formatNumber(burned)} of ${formatNumber(burnTarget)} kcal burned.`
+            : `${formatNumber(burned)} of ${formatNumber(burnTarget)} kcal burned towards today's workout target.`}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function WeightCard({ plan, weights, onRetry }) {
+  const stats = getWeightStats({ weights: weights.data?.history, plan, journey: weights.data?.journey });
+  const entries = stats.chartData;
+  const change = stats.weightChange;
+
+  return (
+    <Card>
+      <div className="goal-card-heading">
+        <h2>Weight trend</h2>
+        <Link className="goal-link" to="/weight-track">View weight</Link>
+      </div>
+      <DataState
+        status={weights.status === "ready" && entries.length === 0 ? "empty" : weights.status}
+        emptyText="Add your weight to see your trend."
+        errorText="We couldn't load your weight entries."
+        onRetry={onRetry}
+      >
+        <div className="goal-weight">
+          <p className="goal-weight-now">
+            <strong>{formatNumber(stats.latestWeight)}</strong> kg
+            <span>
+              {Math.abs(change) < 0.05 ? "No change" : `${change > 0 ? "+" : "−"}${formatNumber(Math.abs(change))} kg`} this journey
+            </span>
+          </p>
+          <WeightLineChart
+            entries={entries}
+            compact
+            sampleWhenEmpty={false}
+            lineColor="#a3ec82"
+            markerColor="#a3ec82"
+            glowColor="#a3ec82"
+          />
+          {entries.length > 0 && (
+            <p className="goal-weight-range">
+              <span>{formatShortDate(entries[0].logged_date)}</span>
+              {plan.goal !== "maintain" && <span>Target {formatNumber(stats.targetWeight)} kg</span>}
+              {entries[0].logged_date !== entries.at(-1).logged_date && <span>{formatShortDate(entries.at(-1).logged_date)}</span>}
+            </p>
+          )}
+        </div>
+      </DataState>
+    </Card>
+  );
+}
+
+function WeekCard({ plan, activity, today, onRetry }) {
+  const days = activity.data || [];
+  const streak = calculateStreak(days, today);
+  const week = getWeekSummary(days, today, plan);
+
+  return (
+    <Card>
+      <div className="goal-card-heading">
+        <h2>This week</h2>
+        {activity.status === "ready" && <span className="goal-pill">{streak}-day streak</span>}
+      </div>
+      <DataState status={activity.status} errorText="We couldn't load your week." onRetry={onRetry}>
+        <ol className="goal-week">
+          {week.days.map((day) => (
+            <li key={day.date} className={day.isActive ? "is-logged" : ""} aria-current={day.date === today ? "date" : undefined}>
+              <span aria-hidden="true">{day.isActive && <Check size={16} />}</span>
+              <span aria-hidden="true">{day.label}</span>
+              <span className="goal-sr-only">
+                {formatDate(day.date, { weekday: "long" })}: {day.isActive ? "logged" : "nothing logged"}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p>{getStreakMessage(streak, days, today)}</p>
+        {week.averageEaten !== null && (
+          <p className="goal-help">
+            You ate {formatNumber(Math.round(week.averageEaten))} kcal a day on average ({formatCount(week.foodDayCount, "day")} with food logged)
+            {week.averageBalance !== null && `, about ${formatNumber(Math.round(Math.abs(week.averageBalance)))} kcal ${week.averageBalance < 0 ? "below" : "above"} what you burned`}.
+          </p>
+        )}
+      </DataState>
+    </Card>
+  );
+}
+
+function Companion({ foods, exercises }) {
+  if (!foods || !exercises) {
+    return null;
+  }
+
+  const message =
+    foods.length > 0 && exercises.length > 0
+      ? "You've logged food and a workout today."
+      : foods.length > 0
+        ? "You've logged food today."
+        : exercises.length > 0
+          ? "You've logged a workout today."
+          : "Log one thing today to get going.";
+
+  return (
+    <div className="goal-companion">
+      <img src={dashboardMascot} alt="" width="80" height="80" />
+      <p><strong>Small steps add up.</strong><span>{message}</span></p>
+    </div>
+  );
+}
+
+// Loads one block of the page: { status: "loading" | "ready" | "error", data, reload }.
+function useServerData(load, userId, today) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState({ key: "", data: null });
+  const key = `${userId}-${today}-${attempt}`;
 
   useEffect(() => {
     if (!userId) {
@@ -41,501 +430,70 @@ function Dashboard() {
 
     let isCurrent = true;
 
-    async function fetchDashboardData() {
-      try {
-        const [weightData, foodData, exerciseData, activity] = await Promise.all([
-          fetchOptionalJson(`${API_BASE_URL}/api/weights/history/${userId}`),
-          fetchOptionalJson(`${API_BASE_URL}/api/foods/${userId}?date=${today}`),
-          fetchOptionalJson(`${API_BASE_URL}/api/exercises/${userId}?date=${today}`),
-          // A year of history is enough to count any realistic streak.
-          fetchDailyActivity(userId, addDays(today, -365), today).catch(() => []),
-        ]);
-
-        if (!isCurrent) {
-          return;
-        }
-
-        setWeightHistory(Array.isArray(weightData?.history) ? weightData.history : []);
-        setWeightJourney(weightData?.journey || null);
-        setCaloriesEaten(Number(foodData?.summary?.total_calories || 0));
-        setCaloriesBurned(Number(exerciseData?.summary?.total_calories_burned || 0));
-        setActivityDays(activity);
-      } catch {
-        // Active journey logs should not fall back to old browser data.
-        if (isCurrent) {
-          setWeightHistory([]);
-          setWeightJourney(null);
-          setCaloriesEaten(0);
-          setCaloriesBurned(0);
-        }
-      }
-    }
-
-    fetchDashboardData();
+    load(userId, today).then(
+      (data) => isCurrent && setResult({ key, data }),
+      () => isCurrent && setResult({ key, data: null })
+    );
 
     return () => {
       isCurrent = false;
     };
-  }, [userId, today]);
+  }, [load, userId, today, key]);
 
-  useEffect(() => {
-    if (!isProfileMenuOpen) {
-      return;
-    }
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
 
-    function handleOutsideClick(event) {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
-        setIsProfileMenuOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handleOutsideClick);
-
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-    };
-  }, [isProfileMenuOpen]);
-
-  async function handleLogout() {
-    try {
-      const response = await apiFetch("/api/logout", { method: "POST" });
-      if (!response.ok) throw new Error("Logout failed");
-    } catch {
-      window.alert("Could not log out. Please check your connection and retry.");
-      return;
-    }
-    clearLocalAccountData();
-    navigate("/login");
+  if (result.key !== key) {
+    return { status: "loading", data: null, reload };
   }
 
-  function handleModifyPlan() {
-    navigate("/plan", { state: { planIntent: "modify" } });
+  return { status: result.data ? "ready" : "error", data: result.data, reload };
+}
+
+async function loadPlan(userId) {
+  const response = await fetchLatestPlan(userId);
+
+  if (!response) {
+    throw new Error("Could not load the plan.");
   }
 
-  function handleStartNewJourney() {
-    setIsStartJourneyConfirmOpen(false);
-    navigate("/plan", { state: { planIntent: "new" } });
+  cachePlan(userId, response.plan || null);
+  return { plan: response.plan, isMissing: Boolean(response.missing) };
+}
+
+async function loadFoods(userId, today) {
+  return (await fetchJson(`/api/foods/${userId}?date=${today}`)).foods;
+}
+
+async function loadExercises(userId, today) {
+  return (await fetchJson(`/api/exercises/${userId}?date=${today}`)).exercises;
+}
+
+async function loadWeights(userId) {
+  return fetchJson(`/api/weights/history/${userId}`);
+}
+
+async function loadActivity(userId, today) {
+  // A year of history is enough to count any realistic streak.
+  return fetchDailyActivity(userId, addDays(today, -365), today);
+}
+
+async function loadProgress(userId) {
+  return (await fetchJson(`/api/progress/${userId}`)).progress;
+}
+
+async function fetchJson(url) {
+  const response = await apiFetch(url);
+  const data = await response.json();
+
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Could not load your data.");
   }
 
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  // First-time users (no plan yet) start on the Welcome page.
-  if (!latestPlan && !isCheckingPlan) {
-    return <Navigate to="/welcome" replace />;
-  }
-
-  return (
-    <main className="dashboard-page daily-dashboard-page premium-dashboard-page">
-      <aside className="dashboard-sidebar">
-        <div className="sidebar-brand">
-          <span>⌁</span>
-          <strong>CutSmart</strong>
-        </div>
-        <nav>
-          <Link className="active" to="/dashboard"><span aria-hidden="true">⌂</span>Dashboard</Link>
-          <Link to="/plan"><span aria-hidden="true">□</span>My Plan</Link>
-          <Link to="/food-log"><span aria-hidden="true">◌</span>Food Log</Link>
-          <Link to="/exercise-log"><span aria-hidden="true">✦</span>Exercise Log</Link>
-          <Link to="/weight-track"><span aria-hidden="true">▱</span>Weight Track</Link>
-          <Link to="/calendar"><span aria-hidden="true">▦</span>Calendar</Link>
-        </nav>
-        <div className="sidebar-motivation-card">
-          <span aria-hidden="true">🔥</span>
-          <strong>Keep going!</strong>
-          <p>You’re building a better you.</p>
-        </div>
-        <button type="button" onClick={handleLogout}>Logout</button>
-      </aside>
-
-      <section
-        className={`dashboard-panel daily-dashboard-shell daily-theme-${strategy}`}
-        style={{
-          "--daily-main": theme.colors.primary,
-          "--daily-soft": theme.colors.soft,
-          "--daily-panel": theme.colors.panel,
-        }}
-      >
-        <header className="premium-dashboard-header">
-          <div>
-            <p className="daily-dashboard-greeting">{getGreeting()}, {user.username}</p>
-            <h1>Daily Dashboard</h1>
-            <p>Here’s your progress for today. Let’s make it count.</p>
-          </div>
-          <div className="dashboard-hero-visual">
-            <HeroMascot
-              src={dashboardMascot}
-              size="large"
-              message="You’re doing amazing! Every choice matters."
-            />
-            <div className="dashboard-profile-area" ref={profileMenuRef}>
-              <button
-                type="button"
-                className="dashboard-profile-pill"
-                onClick={() => setIsProfileMenuOpen((isOpen) => !isOpen)}
-                aria-label="Open profile menu"
-                aria-expanded={isProfileMenuOpen}
-              >
-                <span>{user.username?.charAt(0).toUpperCase() || "U"}</span>
-                <i aria-hidden="true">⌄</i>
-              </button>
-
-              {isProfileMenuOpen && (
-                <div className="dashboard-profile-menu">
-                  <div className="dashboard-profile-menu-user">
-                    <strong>{user.username || "CutSmart user"}</strong>
-                    <span>{user.email || "No email saved"}</span>
-                  </div>
-
-                  <Link to="/plan" onClick={() => setIsProfileMenuOpen(false)}>
-                    Current Journey
-                  </Link>
-                  <Link to="/journey-history" onClick={() => setIsProfileMenuOpen(false)}>
-                    Journey History
-                  </Link>
-                  <button type="button" className="logout-menu-item" onClick={handleLogout}>
-                    Log out
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        <div className="premium-summary-grid">
-          <DashboardMetric
-            icon="🎯"
-            title="Daily target calories"
-            value={latestPlan ? `${formatNumber(latestPlan.target_calories)} kcal` : "Not set"}
-            description="Planned intake for today"
-            progress={latestPlan ? Math.min((caloriesEaten / latestPlan.target_calories) * 100, 100) : 0}
-          />
-          <DashboardMetric
-            icon="〽"
-            title="Daily deficit"
-            value={latestPlan ? `${formatNumber(latestPlan.daily_deficit)} kcal` : "Not set"}
-            description="Total estimated deficit"
-            accent="purple"
-          />
-          <DashboardMetric
-            icon="🥗"
-            title="Diet deficit"
-            value={latestPlan ? `${formatNumber(latestPlan.diet_deficit)} kcal` : "Not set"}
-            description="From food choices"
-            accent="green"
-          />
-          <DashboardMetric
-            icon="⚡"
-            title="Exercise deficit"
-            value={latestPlan ? `${formatNumber(latestPlan.exercise_deficit)} kcal` : "Not set"}
-            description="From movement"
-            accent="orange"
-          />
-        </div>
-
-        <section className="dashboard-main-grid">
-          <article className="dashboard-feature-card nutrition-dashboard-card">
-            <h2>Nutrition split</h2>
-            <div className="nutrition-ring-grid">
-              <MacroRing label="Protein" value={latestPlan?.protein_g} color="#7cff6b" />
-              <MacroRing label="Carbs" value={latestPlan?.carbs_g} color="#4f8cff" />
-              <MacroRing label="Fat" value={latestPlan?.fat_g} color="#ffd84d" />
-            </div>
-            <div className="macro-bar">
-              <span style={{ "--macro-color": "#7cff6b", flex: latestPlan?.protein_g || 1 }} />
-              <span style={{ "--macro-color": "#4f8cff", flex: latestPlan?.carbs_g || 1 }} />
-              <span style={{ "--macro-color": "#ffd84d", flex: latestPlan?.fat_g || 1 }} />
-            </div>
-          </article>
-
-          <article className="dashboard-feature-card log-widget-card">
-            <div>
-              <span className="daily-dashboard-eyebrow">Food log</span>
-              <h2>{formatNumber(caloriesEaten)} kcal</h2>
-              <p>{latestPlan ? `${formatNumber(Math.max(latestPlan.target_calories - caloriesEaten, 0))} kcal remaining` : "Create a plan to set target"}</p>
-            </div>
-            <CircularProgress value={latestPlan ? (caloriesEaten / latestPlan.target_calories) * 100 : 0} />
-            <Link to="/food-log">Open Food Log</Link>
-          </article>
-
-          <article className="dashboard-feature-card log-widget-card">
-            <div>
-              <span className="daily-dashboard-eyebrow">Exercise log</span>
-              <h2>{formatNumber(caloriesBurned)} kcal</h2>
-              <p>{latestPlan ? `${formatNumber(Math.max(latestPlan.exercise_deficit - caloriesBurned, 0))} kcal remaining` : "Create a plan to set target"}</p>
-            </div>
-            <CircularProgress value={latestPlan ? (caloriesBurned / latestPlan.exercise_deficit) * 100 : 0} color="#b56cff" />
-            <Link to="/exercise-log">Open Exercise Log</Link>
-          </article>
-
-          <article className="dashboard-feature-card dashboard-weight-card">
-            <span className="daily-dashboard-eyebrow">Weight</span>
-            <h2>{weightStats.latestWeight ? `${formatNumber(weightStats.latestWeight)} kg` : "--"}</h2>
-            <WeightPreview history={weightHistory} plan={latestPlan} journey={weightJourney} />
-            <Link to="/weight-track">Open Weight Track</Link>
-          </article>
-
-          <article className="dashboard-feature-card quick-actions-card">
-            <h2>Quick actions</h2>
-            <div className="quick-action-grid">
-              <Link className="quick-calendar" to="/calendar"><span className="quick-action-icon" aria-hidden="true">▣</span><span>Calendar</span></Link>
-              <a
-                className="quick-streak"
-                href="#streak"
-                onClick={(event) => {
-                  event.preventDefault();
-                  document.getElementById("streak")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }}
-              >
-                <span className="quick-action-icon" aria-hidden="true">🔥</span><span>Streak</span><small>{formatDayCount(streak)}</small>
-              </a>
-              <Link className="quick-reports" to="/journey-history"><span className="quick-action-icon" aria-hidden="true">▥</span><span>Journeys</span></Link>
-              <Link className="quick-weight" to="/weight-track"><span className="quick-action-icon" aria-hidden="true">＋</span><span>Add Weight</span></Link>
-            </div>
-          </article>
-        </section>
-
-        <section className="dashboard-lower-grid">
-          <article className="dashboard-feature-card weekly-overview-card">
-            <h2>This week overview</h2>
-            <div className="week-pill-row">
-              {week.days.map((day) => (
-                <span
-                  key={day.date}
-                  className={[day.isActive ? "done" : "", day.date === today ? "today" : ""].join(" ").trim()}
-                  title={day.isActive ? `${day.date}: logged` : day.date}
-                >
-                  {day.label}
-                </span>
-              ))}
-            </div>
-            <div className="weekly-stats">
-              <MacroPill
-                label="Calories avg"
-                value={week.averageEaten === null ? "--" : `${formatNumber(week.averageEaten)} kcal`}
-              />
-              <MacroPill
-                label="Deficit avg"
-                value={week.averageDeficit === null ? "--" : `${formatNumber(week.averageDeficit)} kcal`}
-              />
-              <MacroPill
-                label="Goal progress"
-                value={`${formatNumber(weightStats.progressPercent || 0)}%`}
-              />
-            </div>
-            <p className="weekly-note">Averages use days with food logged this week. Deficit is estimated from your plan's maintenance calories.</p>
-          </article>
-
-          <article id="streak" className="dashboard-feature-card streak-card">
-            <span className="streak-watermark" aria-hidden="true">🔥</span>
-            <span className="daily-dashboard-eyebrow">Your streak</span>
-            <h2>{formatDayCount(streak)}</h2>
-            <div className="streak-dot-row">
-              {week.days.map((day) => (
-                <span key={day.date} className={day.isActive ? "active" : ""}>{day.label.charAt(0)}</span>
-              ))}
-            </div>
-            <p>Current streak</p>
-            <strong>{getStreakMessage(streak, activityDays, today)}</strong>
-            <Link to="/calendar">View Calendar <span aria-hidden="true">→</span></Link>
-          </article>
-        </section>
-
-        <section className="dashboard-feature-card dashboard-tip-card">
-          <span className="tip-icon" aria-hidden="true">💡</span>
-          <div>
-            <strong>Tip of the day</strong>
-            <span>Drink more water and stay active. Small steps lead to big changes!</span>
-          </div>
-        </section>
-
-        <section className="dashboard-feature-card bottom-plan-summary">
-          <div>
-            <span className="daily-dashboard-eyebrow">Plan summary</span>
-            <h2>{formatLabel(strategy)} strategy</h2>
-            <p>
-              {latestPlan
-                ? `${formatNumber(latestPlan.target_calories)} kcal · ${formatNumber(latestPlan.recommended_timeline_weeks)} week timeline`
-                : "Create a plan to unlock your summary."}
-            </p>
-          </div>
-          <div className="plan-summary-button-row">
-            <button type="button" onClick={() => setIsPlanDetailsOpen(true)}>View Plan</button>
-            <button type="button" onClick={() => setIsStartJourneyConfirmOpen(true)}>Start New Journey</button>
-          </div>
-        </section>
-
-        {isPlanDetailsOpen && (
-          <PlanDetailsModal
-            plan={latestPlan}
-            onClose={() => setIsPlanDetailsOpen(false)}
-            onModify={handleModifyPlan}
-          />
-        )}
-
-        {isStartJourneyConfirmOpen && (
-          <ConfirmStartJourneyModal
-            onCancel={() => setIsStartJourneyConfirmOpen(false)}
-            onConfirm={handleStartNewJourney}
-          />
-        )}
-
-        <nav className="daily-dashboard-bottom-nav" aria-label="Dashboard navigation placeholder">
-          <Link className="active" to="/dashboard">Today</Link>
-          <Link to="/plan">Plan</Link>
-          <Link to="/food-log">Food</Link>
-          <Link to="/exercise-log">Workout</Link>
-          <Link to="/weight-track">Weight</Link>
-        </nav>
-      </section>
-    </main>
-  );
+  return data;
 }
 
-function PlanDetailsModal({ plan, onClose, onModify }) {
-  return (
-    <div className="dashboard-modal-backdrop" role="presentation" onMouseDown={onClose}>
-      <section
-        className="dashboard-plan-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dashboard-plan-modal-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="dashboard-modal-header">
-          <div>
-            <span className="daily-dashboard-eyebrow">Current plan</span>
-            <h2 id="dashboard-plan-modal-title">View Plan</h2>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close plan details">×</button>
-        </div>
-
-        {plan ? (
-          <>
-            <div className="dashboard-plan-detail-grid">
-              <PlanDetail label="Strategy" value={formatLabel(plan.strategy)} />
-              <PlanDetail label="Maintenance calories" value={formatKcal(plan.maintenance_calories)} />
-              <PlanDetail label="Target calories" value={formatKcal(plan.target_calories)} />
-              <PlanDetail label="Daily deficit" value={formatKcal(plan.daily_deficit)} />
-              <PlanDetail label="Diet deficit" value={formatKcal(plan.diet_deficit)} />
-              <PlanDetail label="Exercise deficit" value={formatKcal(plan.exercise_deficit)} />
-              <PlanDetail label="Current BMI" value={formatBmi(plan.current_bmi, plan.current_bmi_category)} />
-              <PlanDetail label="Target BMI" value={formatBmi(plan.target_bmi, plan.target_bmi_category)} />
-              <PlanDetail label="Protein" value={formatGram(plan.protein_g)} />
-              <PlanDetail label="Carbs" value={formatGram(plan.carbs_g)} />
-              <PlanDetail label="Fat" value={formatGram(plan.fat_g)} />
-              <PlanDetail label="Recommended timeline" value={formatWeeks(plan.recommended_timeline_weeks)} />
-              <PlanDetail label="Timeline status" value={formatLabel(plan.timeline_status)} />
-            </div>
-
-            {plan.warning && (
-              <div className="dashboard-plan-note">
-                <strong>Warning</strong>
-                <p>{plan.warning}</p>
-              </div>
-            )}
-
-            {plan.alternative_plan && (
-              <div className="dashboard-plan-note">
-                <strong>Alternative plan</strong>
-                <p>{formatAlternativePlan(plan.alternative_plan)}</p>
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="dashboard-plan-note">
-            <strong>No plan found</strong>
-            <p>Create a plan to see details here.</p>
-          </div>
-        )}
-
-        <div className="dashboard-modal-actions">
-          <button type="button" onClick={onClose}>Close</button>
-          <button type="button" onClick={onModify}>Modify Plan</button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function PlanDetail({ label, value }) {
-  return (
-    <div className="dashboard-plan-detail">
-      <span>{label}</span>
-      <strong>{value || "—"}</strong>
-    </div>
-  );
-}
-
-function DashboardMetric({ icon, title, value, description, progress, accent = "green" }) {
-  return (
-    <article className={`dashboard-metric-card accent-${accent}`}>
-      <span className="metric-icon">{icon}</span>
-      <p>{title}</p>
-      <strong>{value}</strong>
-      <span>{description}</span>
-      {progress !== undefined && (
-        <div className="metric-progress">
-          <i style={{ width: `${Math.min(progress, 100)}%` }} />
-          <small>{formatNumber(progress)}%</small>
-        </div>
-      )}
-    </article>
-  );
-}
-
-function MacroRing({ label, value, color }) {
-  return (
-    <div className="macro-ring" style={{ "--ring-color": color }}>
-      <CircularProgress value={value ? 72 : 0} color={color} label={`${formatNumber(value)} g`} />
-      <span>{label}</span>
-    </div>
-  );
-}
-
-function CircularProgress({ value = 0, color = "#7cff6b", label }) {
-  const safeValue = Math.max(0, Math.min(Number(value) || 0, 100));
-  return (
-    <div
-      className="circular-progress"
-      style={{
-        "--progress": `${safeValue * 3.6}deg`,
-        "--progress-color": color,
-      }}
-    >
-      <strong>{label || `${formatNumber(safeValue)}%`}</strong>
-    </div>
-  );
-}
-
-function MacroPill({ label, value }) {
-  return (
-    <div className="macro-pill">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
-function WeightPreview({ history, plan, journey }) {
-  const stats = getWeightStats({ weights: history, plan, journey });
-
-  return (
-    <div className="weight-preview">
-      <WeightLineChart
-        entries={stats.chartData}
-        compact
-        sampleWhenEmpty={false}
-        emptyText="Add weight entries to see your trend."
-      />
-      <div className="weight-preview-stats">
-        <MacroPill label="Latest" value={stats.latestWeight ? `${formatNumber(stats.latestWeight)} kg` : "--"} />
-        <MacroPill label="Start" value={stats.startWeight ? `${formatNumber(stats.startWeight)} kg` : "--"} />
-        <MacroPill label="Target" value={stats.targetWeight ? `${formatNumber(stats.targetWeight)} kg` : "--"} />
-      </div>
-    </div>
-  );
+function combineStatus(...sources) {
+  return ["error", "loading"].find((status) => sources.some((source) => source.status === status)) || "ready";
 }
 
 function getGreeting() {
@@ -546,6 +504,22 @@ function getGreeting() {
   }
 
   return hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+function getPlanLine(plan) {
+  const parts = [getGoalLabel(plan.goal)];
+
+  if (plan.goal === "maintain") {
+    parts.push("ongoing");
+  } else {
+    if (plan.goal !== "bulk") {
+      parts.push(`${formatLabel(plan.strategy)} strategy`);
+    }
+
+    parts.push(`about ${formatCount(Number(plan.recommended_timeline_weeks), "week")}`);
+  }
+
+  return parts.join(" · ");
 }
 
 function getWeekSummary(activityDays, today, plan) {
@@ -559,19 +533,20 @@ function getWeekSummary(activityDays, today, plan) {
   const foodDays = days
     .map((day) => byDate.get(day.date))
     .filter((day) => day && day.food_entries > 0 && day.date <= today);
-  const maintenance = Number(plan?.maintenance_calories);
+  const maintenance = Number(plan.maintenance_calories);
 
   if (foodDays.length === 0) {
-    return { days, averageEaten: null, averageDeficit: null };
+    return { days, averageEaten: null };
   }
 
   const average = (values) => values.reduce((total, value) => total + value, 0) / values.length;
 
   return {
     days,
+    foodDayCount: foodDays.length,
     averageEaten: average(foodDays.map((day) => day.calories_eaten)),
-    averageDeficit: maintenance
-      ? average(foodDays.map((day) => maintenance + day.calories_burned - day.calories_eaten))
+    averageBalance: maintenance
+      ? average(foodDays.map((day) => day.calories_eaten - maintenance - day.calories_burned))
       : null,
   };
 }
@@ -583,74 +558,33 @@ function getStreakMessage(streak, activityDays, today) {
     return "Log a meal, workout or weight today to start a streak.";
   }
 
-  return loggedToday ? "Nice! Today is logged. Keep it going tomorrow." : "Log something today to keep your streak alive.";
+  return loggedToday ? "Today is logged. Keep it going tomorrow." : "Log something today to keep your streak alive.";
 }
 
-async function fetchOptionalJson(url) {
-  try {
-    const response = await apiFetch(url);
-    const data = await response.json();
+function sumBy(items, field) {
+  return (items || []).reduce((total, item) => total + Number(item[field] || 0), 0);
+}
 
-    if (!response.ok || data.success === false) {
-      return null;
-    }
+function formatCount(count, noun) {
+  return `${formatNumber(count)} ${count === 1 ? noun : `${noun}s`}`;
+}
 
-    return data;
-  } catch {
-    return null;
-  }
+function formatDate(dateString, options) {
+  return new Date(`${dateString}T00:00:00`).toLocaleDateString(undefined, options);
+}
+
+function formatShortDate(dateString) {
+  return formatDate(dateString, { day: "numeric", month: "short" });
 }
 
 function formatLabel(value) {
-  if (!value) {
-    return "-";
-  }
-
-  return value
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  return value ? value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ") : "-";
 }
 
 function formatNumber(value) {
-  if (value === null || value === undefined || value === "") {
-    return "-";
-  }
-
-  return Number(value).toLocaleString(undefined, {
-    maximumFractionDigits: 1,
-  });
-}
-
-function formatKcal(value) {
-  return value === null || value === undefined || value === "" ? "—" : `${formatNumber(value)} kcal`;
-}
-
-function formatGram(value) {
-  return value === null || value === undefined || value === "" ? "—" : `${formatNumber(value)} g`;
-}
-
-function formatWeeks(value) {
-  return value === null || value === undefined || value === "" ? "—" : `${formatNumber(value)} weeks`;
-}
-
-function formatBmi(value, category) {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
-
-  return category ? `${formatNumber(value)} (${category})` : formatNumber(value);
-}
-
-function formatAlternativePlan(alternativePlan) {
-  if (!alternativePlan || typeof alternativePlan !== "object") {
-    return "—";
-  }
-
-  const dailyDeficit = formatKcal(alternativePlan.daily_deficit);
-  const timeline = formatWeeks(alternativePlan.recommended_timeline_weeks);
-
-  return `${dailyDeficit} daily deficit · ${timeline}`;
+  return value === null || value === undefined || value === ""
+    ? "-"
+    : Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
 export default Dashboard;

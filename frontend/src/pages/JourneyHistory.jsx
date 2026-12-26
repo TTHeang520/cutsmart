@@ -4,6 +4,7 @@ import { parseServerTimestamp } from "../utils/dateUtils";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { getWeightStats } from "../utils/weightUtils";
+import { getGoalLabel } from "../utils/planRules";
 
 function JourneyHistory() {
   const navigate = useNavigate();
@@ -165,6 +166,8 @@ function JourneyHistory() {
 
 function CurrentJourneyCard({ journey, latestPlan, weightHistory }) {
   const stats = getWeightStats({ weights: weightHistory, plan: latestPlan, journey });
+  // A maintenance journey has no target to move towards, so there is no percentage to show.
+  const isMaintain = journey.goal === "maintain";
 
   return (
     <section className="journey-current-card">
@@ -181,25 +184,26 @@ function CurrentJourneyCard({ journey, latestPlan, weightHistory }) {
       </div>
 
       <div className="journey-stat-grid">
+        <JourneyStat label="Goal" value={getGoalLabel(journey.goal)} />
         <JourneyStat label="Started" value={formatDate(journey.started_at)} icon="▦" />
         <JourneyStat
           label="Weight"
-          value={
+          value={isMaintain ? `Around ${formatNumber(stats.targetWeight)} kg` : (
             <>
               {formatNumber(stats.startWeight)} kg
               <span className="journey-arrow">→</span>
               <span className="journey-target-value">{formatNumber(stats.targetWeight)} kg</span>
             </>
-          }
+          )}
         />
         <JourneyStat
           label="Progress"
-          value={
+          value={isMaintain ? "Ongoing" : (
             <span className="journey-progress-stat">
               <span>{formatNumber(stats.progressPercent)}%</span>
               <i aria-hidden="true"><b style={{ width: `${stats.progressPercent}%` }} /></i>
             </span>
-          }
+          )}
         />
         <JourneyStat
           label="Target"
@@ -229,11 +233,16 @@ function ArchivedJourneyCard({ journey, displayNumber }) {
         </div>
 
         <div className="journey-stat-grid">
+          <JourneyStat label="Goal" value={getGoalLabel(journey.goal)} />
           <JourneyStat label="Started" value={formatDate(journey.started_at)} />
           <JourneyStat label="Ended" value={journey.ended_at ? formatDate(journey.ended_at) : "-"} />
           <JourneyStat
             label="Weight"
-            value={`${formatNumber(journey.initial_weight_kg)} kg → ${formatNumber(journey.target_weight_kg)} kg`}
+            value={
+              journey.goal === "maintain"
+                ? `Around ${formatNumber(journey.target_weight_kg)} kg`
+                : `${formatNumber(journey.initial_weight_kg)} kg → ${formatNumber(journey.target_weight_kg)} kg`
+            }
           />
           <JourneyStat label="Status" value={formatLabel(journey.status)} />
           <JourneyStat label="Timeline" value={formatTimeline(journey.started_at, journey.ended_at)} />

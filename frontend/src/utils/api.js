@@ -15,13 +15,18 @@ export async function apiFetch(url, options = {}) {
   if (!["GET", "HEAD"].includes(method)) {
     headers.set("X-CutSmart-Request", "1");
     if (!["/api/login", "/api/register"].includes(url)) {
-      const session = await fetch("/api/session", { credentials: "same-origin" });
-      if (!session.ok) {
+      const session = await fetch("/api/session", { credentials: "same-origin" }).catch(() => null);
+      if (session?.status === 401) {
         clearLocalAccountData();
         window.location.assign("/login");
         throw new Error("Please log in again");
       }
-      headers.set("X-CSRF-Token", (await session.json()).csrf_token);
+      // Any other failure is an outage, not a logout: nothing was sent, so the user can simply retry.
+      const sessionData = session?.ok ? await session.json().catch(() => null) : null;
+      if (!sessionData) {
+        throw new Error("Can't reach CutSmart right now. Your entry is kept — try again.");
+      }
+      headers.set("X-CSRF-Token", sessionData.csrf_token);
     }
   }
   const response = await fetch(url, { ...options, headers, credentials: "same-origin" });

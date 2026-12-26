@@ -1,42 +1,47 @@
-export const themeContent = {
+// Wording per plan. Weight-loss plans differ by strategy; the other goals have one theme each.
+const planThemes = {
   diet: {
-    icon: "🥗",
-    eyebrow: "FOOD-FIRST MODE",
-    title: "Your plate is about to work smarter.",
-    caption:
-      "No sad salads or impossible rules. We’ll make your calorie target feel doable, one meal at a time.",
-    nextButton: "Show me my food target ->",
-  },
-  exercise: {
-    icon: "⚡",
-    eyebrow: "MOVE MODE",
-    title: "Time to put your movement to work.",
-    caption:
-      "Your workouts are part of the plan now. We’ll turn that energy into progress without making every day feel like leg day.",
-    nextButton: "Show me my daily target ->",
+    title: "Your plate does most of the work.",
+    caption: "Spend your daily calories on meals you actually enjoy, one meal at a time.",
+    remaining: "remaining today",
   },
   balanced: {
-    icon: "⚖️",
-    eyebrow: "BALANCED MODE",
-    title: "A little food magic. A little movement.",
-    caption:
-      "No extremes needed. Your plan gives both your meals and your routine a job, so progress can fit into real life.",
-    nextButton: "Let’s see the plan ->",
+    title: "A little food. A little movement.",
+    caption: "Your meals and your routine share the job, so progress fits into real life.",
+    remaining: "remaining today",
+  },
+  exercise: {
+    title: "Your movement does its share.",
+    caption: "Eat enough to move well, and let your workouts do more of the work.",
+    remaining: "remaining today",
+  },
+  maintain: {
+    title: "Hold steady and get stronger.",
+    caption: "Eat about as much as you burn. There is no finish line to rush to.",
+    remaining: "left to reach maintenance",
+  },
+  bulk: {
+    title: "Build slowly, build lean.",
+    caption: "A small surplus gives your training something to work with.",
+    remaining: "still to eat today",
   },
 };
 
-export const calorieCaptions = {
-  diet: "This is your daily food budget. Spend it on meals you actually enjoy.",
-  exercise:
-    "This is your fuel target. Eat enough to move well and still make progress.",
-  balanced:
-    "This is your daily sweet spot: enough fuel for life, with room for progress.",
-};
+export function getPlanTheme(plan) {
+  return planThemes[plan?.goal] || planThemes[plan?.strategy] || planThemes.balanced;
+}
 
-export const timelineCaptions = {
-  diet: "Small choices add up faster than you think. Here is the pace your plan is built for.",
-  exercise:
-    "Consistency beats going all-out once. Here is the pace your movement can support.",
-  balanced:
-    "Steady is powerful. Here is what your food-and-movement combo can do over time.",
-};
+// How the daily target compares with maintenance: { label, value }.
+export function getEnergySummary(plan) {
+  if (plan.goal === "maintain") {
+    return { label: "Calorie balance", value: "Eat at maintenance" };
+  }
+
+  return plan.goal === "bulk"
+    ? { label: "Daily surplus", value: formatKcal(plan.daily_surplus) }
+    : { label: "Daily deficit", value: formatKcal(plan.daily_deficit) };
+}
+
+function formatKcal(value) {
+  return `${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} kcal`;
+}
