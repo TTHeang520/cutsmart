@@ -22,6 +22,20 @@ npm.cmd run build
 Pull requests target `main`. Do not rewrite shared branch history after review has
 started unless the team has agreed to it.
 
+## Frontend conventions
+
+- Build screens from the shared components in `frontend/src/components/ui/` and the
+  `--cs-*` tokens in `frontend/src/styles/tokens.css`; put new styles in a feature CSS
+  file under `frontend/src/styles/`, not in `App.css`.
+- In development, `/ui-preview` shows every shared component (it is left out of
+  production builds).
+- Load server data with `useServerData()` from `frontend/src/utils/useServerData.js`
+  and show failures with `DataState` or `StatusBanner`, never as zeros.
+- Plan limits and warning texts live in both `backend/` and
+  `frontend/src/utils/planRules.js`; change them together.
+- There is no frontend test runner yet: check changes in the browser, at phone width
+  (390 px) and on a computer, and describe what you checked in the pull request.
+
 ## Security and privacy
 
 Use synthetic data in tests and screenshots. Do not post passwords, session cookies,
