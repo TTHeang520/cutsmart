@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { House, ClipboardList, Utensils, Dumbbell, Scale, CalendarDays, History, Sprout } from "lucide-react";
+import { House, ClipboardList, Utensils, Dumbbell, Scale, CalendarDays, History, Settings, Sprout } from "lucide-react";
 import "../styles/shell.css";
 
 export default function SideNav({ goalLabel }) {
@@ -7,7 +7,7 @@ export default function SideNav({ goalLabel }) {
     ["/dashboard", "Home", House], ["/plan", "My plan", ClipboardList],
     ["/food-log", "Food", Utensils], ["/exercise-log", "Workout", Dumbbell],
     ["/weight-track", "Weight", Scale], ["/calendar", "Calendar", CalendarDays],
-    ["/journey-history", "Journey history", History],
+    ["/journey-history", "Journey history", History], ["/settings", "Settings", Settings],
   ];
   return <aside className="cs-side-nav">
     <NavLink to="/dashboard" className="cs-brand"><Sprout aria-hidden="true" size={28} />CutSmart</NavLink>

@@ -34,6 +34,7 @@
 .cs-banner--warning > svg, .cs-banner--warning strong { color: var(--cs-warning); }
 .cs-banner--error > svg, .cs-banner--error strong { color: var(--cs-danger); }
 .cs-banner-body { flex: 1; min-width: 0; }
+.cs-banner-body > strong { display: block; }
 .cs-banner-body > div { color: var(--cs-text-muted); margin-top: var(--cs-space-1); }
 .cs-banner-body > button { margin-top: var(--cs-space-3); }
 .cs-data-state { padding: var(--cs-space-4); color: var(--cs-text-muted); margin: 0; }

@@ -24,8 +24,8 @@ function Welcome() {
         </div>
 
         <div className="welcome-step-list">
-          <WelcomeStep number="01" text="Calculate your daily calorie target" />
-          <WelcomeStep number="02" text="Split diet and exercise deficit" />
+          <WelcomeStep number="01" text="Choose to lose weight, maintain or build muscle" />
+          <WelcomeStep number="02" text="Calculate your daily calorie target" />
           <WelcomeStep number="03" text="Help you log food, workouts, and weight" />
           <WelcomeStep number="04" text="Track progress over time" />
         </div>
