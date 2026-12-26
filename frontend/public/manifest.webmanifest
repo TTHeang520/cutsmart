@@ -1,0 +1,17 @@
+{
+  "id": "/dashboard",
+  "name": "CutSmart",
+  "short_name": "CutSmart",
+  "description": "Build a personal calorie plan and track food, workouts and weight.",
+  "lang": "en",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1013",
+  "theme_color": "#0b1013",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
