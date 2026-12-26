@@ -161,6 +161,15 @@ def frontend_page(path):
     # Serve only compiled assets or known React routes, never backend/data files.
     if path.startswith("assets/") or path in {"favicon.svg", "icons.svg", "plant-stage-1.png"}:
         return send_from_directory(FRONTEND_DIR, path)
+    # Installable app (PWA). File types are explicit: they must not depend on the server's settings.
+    if path == "manifest.webmanifest":
+        return send_from_directory(FRONTEND_DIR, path, mimetype="application/manifest+json")
+    if path == "sw.js":
+        response = send_from_directory(FRONTEND_DIR, path, mimetype="text/javascript")
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+    if path.startswith("icons/"):
+        return send_from_directory(FRONTEND_DIR / "icons", path.removeprefix("icons/"))
     routes = {"login", "register", "welcome", "dashboard", "plan", "food-log",
               "exercise-log", "weight-track", "calendar", "reports", "settings",
               "journey-history", "profile", "activity-history"}
