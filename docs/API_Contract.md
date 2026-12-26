@@ -222,9 +222,11 @@ GET /api/food-search?q=<text>
   `"Search text must be 2 to 80 characters"`.
 - All values are per 100 g and are estimates, so keep them editable. `brand` and each
   macro may be `null`; results without calories are left out.
-- `source` is `open_food_facts` or `usda`. Up to 10 results from each, Open Food Facts first.
-- A source that fails or times out is named in `sources_failed`, and the request still
-  returns 200 with the other source's results.
+- `source` is `usda` (USDA FoodData Central: Foundation, SR Legacy and Survey foods). Up to
+  20 results. Until 2026-12-26 Open Food Facts results (`open_food_facts`) came first;
+  that database was dropped because its name search was unreliable.
+- If USDA fails or times out, `sources_failed` is `["usda"]`, `results` is empty, and the
+  request still returns 200.
 - Results are cached for 7 days (`cached: true`). Failed results are not cached.
 - Limit: 20 searches per user per 5 minutes, cached ones included. Over it: 429 with
   `Retry-After` and `"Too many food searches. Try again in a few minutes."`

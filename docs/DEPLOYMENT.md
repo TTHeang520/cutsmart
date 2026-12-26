@@ -30,7 +30,7 @@ The build also contains the installable-app files (`manifest.webmanifest`, `sw.j
 `Cache-Control: no-cache` so a new deploy is picked up. If a proxy or static-file
 mapping serves the build instead of Flask, keep those headers and the
 `application/manifest+json` and `text/javascript` types. Food search needs outbound
-HTTPS to `world.openfoodfacts.org` and `api.nal.usda.gov`.
+HTTPS to `api.nal.usda.gov` and a `USDA_API_KEY`.
 
 ## Production Settings
 

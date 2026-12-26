@@ -23,7 +23,7 @@ how it goes.
   Unusual choices get a warning; unsafe plans are refused.
 - **Journeys:** update your plan without losing your history, or start a new journey
   (for example a new goal); old journeys stay readable in Journey History.
-- **Food log:** search your recent foods, Open Food Facts and USDA FoodData Central, or
+- **Food log:** search your recent foods and the USDA FoodData Central database, or
   type a meal by hand. Calories are required; macros, notes and a photo are optional.
 - **Exercise log:** workouts with category, duration and calories burned.
 - **Weight tracking:** entries with notes, a trend chart, and progress toward your goal.

@@ -17,17 +17,6 @@ import food_lookup
 from test_launch_fixes import ApiTestCase, PLAN_INPUT
 
 
-def off_product(**changes):
-    return {
-        "code": "123", "product_name": "Apple", "brands": "Farm, Farm Bio",
-        "nutriments": {
-            "energy-kcal_100g": 52, "proteins_100g": 0.3,
-            "carbohydrates_100g": 13.8, "fat_100g": 0.2,
-        },
-        **changes,
-    }
-
-
 def usda_food(nutrients=None, **changes):
     values = {"208": 89, "203": 1.09, "205": 22.8, "204": 0.33} if nutrients is None else nutrients
     return {
@@ -38,47 +27,6 @@ def usda_food(nutrients=None, **changes):
 
 
 class ParserTest(unittest.TestCase):
-    def test_parse_off_maps_per_100g(self):
-        self.assertEqual(food_lookup.parse_open_food_facts({"products": [off_product()]}), [{
-            "name": "Apple", "brand": "Farm, Farm Bio", "serving_label": "100 g",
-            "calories": 52.0, "protein_g": 0.3, "carbs_g": 13.8, "fat_g": 0.2,
-            "source": "open_food_facts", "source_ref": "123",
-        }])
-
-    def test_parse_off_skips_bad_items(self):
-        bad = [
-            None, "text",
-            off_product(nutriments=None), off_product(nutriments=[]), off_product(nutriments={}),
-            off_product(product_name=""), off_product(product_name="  "), off_product(product_name=None),
-        ] + [
-            off_product(nutriments={"energy-kcal_100g": kcal})
-            for kcal in ("abc", "", None, True, -1, float("nan"), "inf", [], {})
-        ]
-        good = off_product(product_name="Kept", nutriments={"energy-kcal_100g": "52"})
-        self.assertEqual(
-            [(item["name"], item["calories"]) for item in
-             food_lookup.parse_open_food_facts({"products": [*bad, good]})],
-            [("Kept", 52.0)],
-        )
-
-    def test_unusable_macros_and_brand_become_null(self):
-        [item] = food_lookup.parse_open_food_facts({"products": [off_product(
-            brands=None, nutriments={"energy-kcal_100g": 0, "proteins_100g": "n/a", "fat_100g": -2},
-        )]})
-        self.assertEqual(item["calories"], 0)
-        for field in ("brand", "protein_g", "carbs_g", "fat_g"):
-            self.assertIsNone(item[field], field)
-
-    def test_long_decimals_are_rounded(self):
-        [item] = food_lookup.parse_open_food_facts({"products": [off_product(
-            nutriments={"energy-kcal_100g": 535.71428571429, "proteins_100g": "3.5714285714286"},
-        )]})
-        self.assertEqual((item["calories"], item["protein_g"]), (535.71, 3.57))
-
-    def test_name_fits_the_food_log_limit(self):
-        [item] = food_lookup.parse_open_food_facts({"products": [off_product(product_name="x" * 150)]})
-        self.assertEqual(item["name"], "x" * 100)
-
     def test_parse_usda_nutrient_numbers(self):
         items = food_lookup.parse_usda({"foods": [
             usda_food(), usda_food({"203": 1.0}), usda_food(foodNutrients=None),
@@ -90,38 +38,70 @@ class ParserTest(unittest.TestCase):
             "source": "usda", "source_ref": "173944",
         }])
 
-    def test_parse_usda_skips_bad_records_and_keeps_good_ones(self):
-        bad = [usda_food(foodNutrients=value) for value in (42, True, "text", {"208": 1})]
-        bad.append(usda_food({"208": 10 ** 400}))
-        items = food_lookup.parse_usda({"foods": [usda_food(description="First"), *bad, usda_food(description="Last")]})
-        self.assertEqual([item["name"] for item in items], ["First", "Last"])
+    def test_foundation_foods_use_atwater_energy(self):
+        # Foundation foods have no 208; "Chicken, breast, boneless, skinless, raw" gave 957: 106, 958: 112.
+        cases = (
+            ({"957": 106, "958": 112, "203": 22.5}, 112.0),
+            ({"957": 106}, 106.0),
+            ({"208": 89, "958": 95, "957": 90}, 89.0),
+            ({"208": 0, "958": 5}, 0.0),  # a real 0 kcal is kept, not replaced
+            ({"208": None, "958": 95}, 95.0),
+        )
+        for nutrients, expected in cases:
+            with self.subTest(nutrients=nutrients):
+                [item] = food_lookup.parse_usda({"foods": [usda_food(nutrients, dataType="Foundation")]})
+                self.assertEqual(item["calories"], expected)
+
+    def test_parse_usda_skips_bad_items(self):
+        bad = [
+            None, "text",
+            usda_food(description=""), usda_food(description="  "), usda_food(description=None),
+        ] + [usda_food(foodNutrients=value) for value in (42, True, "text", {"208": 1})] + [
+            usda_food({"208": kcal}) for kcal in ("abc", "", True, -1, float("nan"), "inf", [], {}, 10 ** 400)
+        ]
+        items = food_lookup.parse_usda({"foods": [usda_food(description="First"), *bad,
+                                                   usda_food({"208": "52"}, description="Last")]})
+        self.assertEqual([(item["name"], item["calories"]) for item in items], [("First", 89.0), ("Last", 52.0)])
+
+    def test_unusable_macros_become_null(self):
+        [item] = food_lookup.parse_usda({"foods": [usda_food({"208": 0, "203": "n/a", "204": -2})]})
+        self.assertEqual(item["calories"], 0)
+        for field in ("brand", "protein_g", "carbs_g", "fat_g"):
+            self.assertIsNone(item[field], field)
+
+    def test_brand_is_kept_when_present(self):
+        [item] = food_lookup.parse_usda({"foods": [usda_food(brandOwner="Farm Co")]})
+        self.assertEqual(item["brand"], "Farm Co")
+
+    def test_long_decimals_are_rounded(self):
+        [item] = food_lookup.parse_usda({"foods": [usda_food({"208": 535.71428571429, "203": "3.5714285714286"})]})
+        self.assertEqual((item["calories"], item["protein_g"]), (535.71, 3.57))
+
+    def test_name_fits_the_food_log_limit(self):
+        [item] = food_lookup.parse_usda({"foods": [usda_food(description="x" * 150)]})
+        self.assertEqual(item["name"], "x" * 100)
 
     def test_unexpected_payload_is_an_error_not_an_empty_result(self):
-        for parse in (food_lookup.parse_open_food_facts, food_lookup.parse_usda):
-            for payload in ([], None, "text", {}, {"error": "x"}, {"products": None, "foods": None}):
-                with self.subTest(parse=parse.__name__, payload=payload), self.assertRaises(ValueError):
-                    parse(payload)
+        for payload in ([], None, "text", {}, {"error": "x"}, {"foods": None}):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                food_lookup.parse_usda(payload)
 
 
 class FakeFetch:
-    """Stands in for the network: records calls, returns a payload or raises per source."""
+    """Stands in for the network: records each call, returns a payload or raises."""
 
-    def __init__(self, off=None, usda=None):
-        self.answers = {
-            "world.openfoodfacts.org": {"products": [off_product()]} if off is None else off,
-            "api.nal.usda.gov": {"foods": [usda_food()]} if usda is None else usda,
-        }
-        self.calls = {}
+    def __init__(self, usda=None):
+        self.answer = {"foods": [usda_food()]} if usda is None else usda
+        self.calls = []
         self.threads = set()
 
-    def __call__(self, url, headers):
+    def __call__(self, url, headers, body=None):
         self.threads.add(threading.get_ident())
-        host = urlsplit(url).hostname
-        self.calls[host] = (parse_qs(urlsplit(url).query), headers)
-        answer = self.answers[host]
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+        self.calls.append({"url": urlsplit(url), "query": parse_qs(urlsplit(url).query),
+                           "headers": headers, "body": body})
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
 
 class SearchTest(unittest.TestCase):
@@ -132,12 +112,9 @@ class SearchTest(unittest.TestCase):
         database_patch.start()
         self.addCleanup(database_patch.stop)
 
-    def test_merges_off_then_usda_max_10_each(self):
-        result = food_lookup.search_foods("apple", FakeFetch(
-            off={"products": [off_product()] * 12}, usda={"foods": [usda_food()] * 12},
-        ))
-        self.assertEqual([item["source"] for item in result["results"]],
-                         ["open_food_facts"] * 10 + ["usda"] * 10)
+    def test_returns_usda_results_max_20(self):
+        result = food_lookup.search_foods("apple", FakeFetch(usda={"foods": [usda_food()] * 25}))
+        self.assertEqual([item["source"] for item in result["results"]], ["usda"] * 20)
         self.assertEqual(result["sources_failed"], [])
         self.assertIs(result["cached"], False)
 
@@ -145,54 +122,72 @@ class SearchTest(unittest.TestCase):
         # PythonAnywhere does not support threads in web apps.
         fetch = FakeFetch()
         food_lookup.search_foods("apple", fetch)
-        self.assertEqual(len(fetch.calls), 2)
+        self.assertEqual(len(fetch.calls), 1)
         self.assertEqual(fetch.threads, {threading.get_ident()})
 
-    def test_requests_sent_to_each_source(self):
+    def test_usda_is_asked_by_post_with_a_json_body(self):
+        # USDA's gateway often answers GET searches with 400 (seen on PythonAnywhere, 2026-12-26).
         fetch = FakeFetch()
         with patch.dict(os.environ, {"USDA_API_KEY": "test-key"}):
             food_lookup.search_foods("  Rice & peas ", fetch)
-        off_query, off_headers = fetch.calls["world.openfoodfacts.org"]
-        usda_query, _ = fetch.calls["api.nal.usda.gov"]
-        self.assertEqual(off_query["search_terms"], ["Rice & peas"])
-        self.assertEqual(off_query["fields"], ["code,product_name,brands,nutriments"])
-        self.assertEqual(off_headers["User-Agent"], "CutSmart/1.1 (+https://github.com/TTHeang520/cutsmart)")
-        self.assertEqual(usda_query["query"], ["Rice & peas"])
-        self.assertEqual(usda_query["dataType"], ["Foundation,SR Legacy,Survey (FNDDS)"])
-        self.assertEqual(usda_query["api_key"], ["test-key"])
+        [call] = fetch.calls
+        self.assertEqual((call["url"].hostname, call["url"].path), ("api.nal.usda.gov", "/fdc/v1/foods/search"))
+        self.assertEqual(call["query"], {"api_key": ["test-key"]})
+        self.assertEqual(call["body"], {
+            "query": "Rice & peas", "pageSize": 20,
+            "dataType": ["Foundation", "SR Legacy", "Survey (FNDDS)"],
+        })
+        self.assertEqual(call["headers"]["User-Agent"], "CutSmart/1.1 (+https://github.com/TTHeang520/cutsmart)")
 
     def test_empty_usda_key_falls_back_to_demo_key(self):
         fetch = FakeFetch()
         with patch.dict(os.environ, {"USDA_API_KEY": ""}):
             food_lookup.search_foods("rice", fetch)
-        self.assertEqual(fetch.calls["api.nal.usda.gov"][0]["api_key"], ["DEMO_KEY"])
+        self.assertEqual(fetch.calls[0]["query"]["api_key"], ["DEMO_KEY"])
 
-    def test_failed_source_reported(self):
-        result = food_lookup.search_foods("apple", FakeFetch(usda=TimeoutError()))
-        self.assertEqual(result["sources_failed"], ["usda"])
-        self.assertEqual([item["source"] for item in result["results"]], ["open_food_facts"])
-        # Nothing was cached, so the next search asks both databases again.
+    def test_failed_source_reported_logged_and_not_cached(self):
+        error = urllib.error.URLError("refused for https://api.nal.usda.gov/?api_key=secret-key")
+        with patch.dict(os.environ, {"USDA_API_KEY": "secret-key"}), \
+                self.assertLogs("food_lookup", "WARNING") as logs:
+            result = food_lookup.search_foods("apple", FakeFetch(usda=error))
+        self.assertEqual(result, {"results": [], "sources_failed": ["usda"], "cached": False})
+        [line] = logs.output
+        self.assertIn("usda failed (URLError", line)
+        self.assertNotIn("secret-key", line)
+        # Nothing was cached, so the next search asks again.
         retry = FakeFetch()
         self.assertIs(food_lookup.search_foods("apple", retry)["cached"], False)
-        self.assertEqual(len(retry.calls), 2)
+        self.assertEqual(len(retry.calls), 1)
 
-    def test_every_source_failing_is_still_a_result(self):
-        result = food_lookup.search_foods("apple", FakeFetch(off=["not a dict"], usda=OSError()))
-        self.assertEqual(result, {
-            "results": [], "sources_failed": ["open_food_facts", "usda"], "cached": False,
-        })
+    def test_unexpected_answer_is_a_failed_source(self):
+        with self.assertLogs("food_lookup", "WARNING"):
+            result = food_lookup.search_foods("apple", FakeFetch(usda=["not a dict"]))
+        self.assertEqual(result, {"results": [], "sources_failed": ["usda"], "cached": False})
 
     def test_cache_hit_skips_fetch(self):
         first = food_lookup.search_foods("Apple", FakeFetch())
         unused = FakeFetch()
         second = food_lookup.search_foods("  apple ", unused)
-        self.assertEqual(unused.calls, {})
+        self.assertEqual(unused.calls, [])
         self.assertEqual(second, {**first, "cached": True})
+
+    def test_rows_saved_by_the_old_version_are_ignored(self):
+        # v1.1.0 saved "apple" with Open Food Facts results; those must not come back.
+        connection = database.get_db_connection()
+        food_lookup.ensure_cache_table(connection)
+        connection.execute("INSERT INTO food_search_cache VALUES (?, ?, ?)",
+                           ("apple", json.dumps([{"name": "Old", "source": "open_food_facts"}]), int(time.time())))
+        connection.commit()
+        connection.close()
+        fetch = FakeFetch()
+        result = food_lookup.search_foods("apple", fetch)
+        self.assertEqual(len(fetch.calls), 1)
+        self.assertEqual([item["name"] for item in result["results"]], ["Bananas, raw"])
 
     def test_cache_expires_after_7_days(self):
         food_lookup.search_foods("apple", FakeFetch())
         now = time.time()
-        for days, expected_calls in ((6.9, 0), (7.1, 2)):
+        for days, expected_calls in ((6.9, 0), (7.1, 1)):
             with self.subTest(days=days), patch("time.time", return_value=now + days * 86400):
                 fetch = FakeFetch()
                 food_lookup.search_foods("apple", fetch)
@@ -205,7 +200,7 @@ class SearchTest(unittest.TestCase):
         connection = database.get_db_connection()
         rows = connection.execute("SELECT query_key FROM food_search_cache").fetchall()
         connection.close()
-        self.assertEqual([row["query_key"] for row in rows], ["pear"])
+        self.assertEqual([row["query_key"] for row in rows], ["v2:pear"])
 
 
 class FetchTest(unittest.TestCase):
@@ -216,6 +211,8 @@ class FetchTest(unittest.TestCase):
 
     def setUp(self):
         self.requests = []
+        self.methods = []
+        self.bodies = []
         self.replies = []
         self.stop = threading.Event()
         test = self
@@ -223,6 +220,9 @@ class FetchTest(unittest.TestCase):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 test.requests.append(self.headers)
+                test.methods.append(self.command)
+                length = int(self.headers.get("Content-Length") or 0)
+                test.bodies.append(self.rfile.read(length) if length else b"")
                 reply = test.replies.pop(0)
                 try:
                     if callable(reply):
@@ -234,6 +234,8 @@ class FetchTest(unittest.TestCase):
                         self.wfile.write(body)
                 except OSError:
                     pass  # The client gave up, as it should.
+
+            do_POST = do_GET
 
             def log_message(self, *args):
                 pass
@@ -248,9 +250,9 @@ class FetchTest(unittest.TestCase):
         timeout_patch.start()
         self.addCleanup(timeout_patch.stop)
 
-    def fetch(self, *replies):
+    def fetch(self, *replies, body=None):
         self.replies.extend(replies)
-        return food_lookup._fetch_json(self.url, {"User-Agent": "CutSmart"})
+        return food_lookup._fetch_json(self.url, {"User-Agent": "CutSmart"}, body)
 
     def assert_times_out(self, action):
         started = time.monotonic()
@@ -271,6 +273,17 @@ class FetchTest(unittest.TestCase):
     def test_returns_json_and_sends_headers(self):
         self.assertEqual(self.fetch((200, b'{"a": 1}')), {"a": 1})
         self.assertEqual(self.requests[0]["User-Agent"], "CutSmart")
+
+    def test_body_is_posted_as_json_also_on_the_retry(self):
+        self.assertEqual(self.fetch((400, b""), (200, b'{"ok": 1}'), body={"query": "rice"}), {"ok": 1})
+        self.assertEqual(self.methods, ["POST", "POST"])
+        self.assertEqual([json.loads(body) for body in self.bodies], [{"query": "rice"}] * 2)
+        self.assertEqual(self.requests[0]["Content-Type"], "application/json")
+        self.assertEqual(self.requests[0]["User-Agent"], "CutSmart")
+
+    def test_without_a_body_it_is_a_get(self):
+        self.fetch((200, b"{}"))
+        self.assertEqual((self.methods, self.bodies), (["GET"], [b""]))
 
     def test_retries_once_after_a_gateway_error(self):
         # The USDA gateway sometimes answers a valid request with 400.
@@ -363,21 +376,18 @@ class FetchTest(unittest.TestCase):
         self.assert_times_out(lambda: self.fetch((200, b"{}")))
         self.assertEqual(self.requests, [])
 
-    def test_stalled_source_does_not_lose_the_healthy_one(self):
+    def test_stalled_source_is_reported_within_the_deadline(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.replies += [
-            lambda handler: self.stop.wait(self.STALL),
-            (200, json.dumps({"foods": [usda_food()]}).encode()),
-        ]
-        sources = tuple((name, lambda query: self.url, parse) for name, _, parse in food_lookup.SOURCES)
+        self.replies.append(lambda handler: self.stop.wait(self.STALL))
+        sources = tuple((name, lambda query: (self.url, {"query": query}), parse)
+                        for name, _, parse in food_lookup.SOURCES)
         with patch.object(database, "DATABASE_NAME", Path(temp.name) / "food.sqlite"), \
-                patch.object(food_lookup, "SOURCES", sources):
+                patch.object(food_lookup, "SOURCES", sources), self.assertLogs("food_lookup", "WARNING"):
             started = time.monotonic()
             result = food_lookup.search_foods("banana")
         self.assertLess(time.monotonic() - started, self.TIMEOUT + 0.5)
-        self.assertEqual(result["sources_failed"], ["open_food_facts"])
-        self.assertEqual([item["name"] for item in result["results"]], ["Bananas, raw"])
+        self.assertEqual(result, {"results": [], "sources_failed": ["usda"], "cached": False})
 
 
 class FoodSearchRouteTest(ApiTestCase):
@@ -396,7 +406,7 @@ class FoodSearchRouteTest(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(set(response.json), {"success", "results", "sources_failed", "cached"})
         self.assertIs(response.json["success"], True)
-        self.assertEqual([item["name"] for item in response.json["results"]], ["Apple", "Bananas, raw"])
+        self.assertEqual([item["name"] for item in response.json["results"]], ["Bananas, raw"])
 
     def test_search_validates_length(self):
         missing = self.client.get("/api/food-search")
@@ -405,13 +415,13 @@ class FoodSearchRouteTest(ApiTestCase):
             self.assertEqual(response.json, {
                 "success": False, "message": "Search text must be 2 to 80 characters",
             })
-        self.assertEqual(self.fetch.calls, {})
+        self.assertEqual(self.fetch.calls, [])
         for text in ("ab", " " + "a" * 80 + " "):
             self.assertEqual(self.search(text).status_code, 200)
 
     def test_search_requires_login(self):
         self.assertEqual(self.search("apple", self.api.app.test_client()).status_code, 401)
-        self.assertEqual(self.fetch.calls, {})
+        self.assertEqual(self.fetch.calls, [])
 
     def test_search_rate_limit(self):
         for _ in range(20):
