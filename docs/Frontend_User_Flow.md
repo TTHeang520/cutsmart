@@ -102,9 +102,10 @@ With a saved plan, `/plan` shows the plan summary and "Change your plan":
 
 - Summary: remaining, eaten and target calories for the chosen day.
 - **Search:** recent foods appear while typing; "Search food database" (or Enter) asks
-  Open Food Facts and USDA FoodData Central. Results say where they come from, are
-  estimates per 100 g, and carry a credit line. An uncached search can take several
-  seconds; repeated searches are cached for 7 days. Limit: 20 searches per 5 minutes.
+  USDA FoodData Central (up to 20 foods). Results are estimates per 100 g and carry a
+  credit line. If USDA doesn't answer, a warning says so and the form still works. An
+  uncached search takes about a second; repeated searches are cached for 7 days.
+  Limit: 20 searches per 5 minutes.
 - **Meal form:** name, calories, meal type, date and time. Database foods add
   "Amount (g)", which rescales calories and macros. "More details" holds macros (only
   when macro tracking is on), notes and a photo.

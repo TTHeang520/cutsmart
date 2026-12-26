@@ -1,3 +1,16 @@
+# v1.1.1 - Reliable food search
+
+Prepared on 2026-12-26.
+
+- **Food search uses USDA FoodData Central only.** Open Food Facts results were often
+  unrelated products in other languages, and asking two databases made every search slower.
+  A search now takes about a second.
+- **"USDA didn't answer" fixed.** USDA's server refused many search requests in the form we
+  sent; CutSmart now sends them in the form it accepts.
+- **Raw foods now appear,** such as "Chicken, breast, boneless, skinless, raw". USDA's
+  newest entries store calories differently, and CutSmart used to skip them.
+- Up to 20 results per search, and failed searches are now written to the server's error log.
+
 # v1.1.0 - Goals, food search and an installable app
 
 Prepared on 2026-12-26. The release date is the day it goes live on

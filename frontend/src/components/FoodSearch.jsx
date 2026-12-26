@@ -9,7 +9,6 @@ const MIN_QUERY_LENGTH = 2;
 const MAX_QUERY_LENGTH = 80;
 const TYPING_DELAY_MS = 400;
 const SOURCE_NAMES = {
-  open_food_facts: "Open Food Facts",
   usda: "USDA FoodData Central",
 };
 
@@ -145,21 +144,16 @@ function DatabaseResults({ database, onPick }) {
     return <StatusBanner tone="warning" title={error}>You can still enter the values yourself.</StatusBanner>;
   }
 
-  if (results.length === 0 && sourcesFailed.length >= Object.keys(SOURCE_NAMES).length) {
+  if (sourcesFailed.length > 0) {
     return (
-      <StatusBanner tone="warning" title="The food databases aren't answering right now.">
-        Try again later, or enter the values yourself.
+      <StatusBanner tone="warning" title="The food database isn't answering right now.">
+        Try again in a moment, or enter the values yourself.
       </StatusBanner>
     );
   }
 
   return (
     <>
-      {sourcesFailed.length > 0 && (
-        <StatusBanner tone="warning" title={`${sourcesFailed.map(getSourceName).join(" and ")} didn't answer.`}>
-          Some foods may be missing.
-        </StatusBanner>
-      )}
       {results.length === 0 ? (
         <p className="food-hint" role="status">
           No foods found for “{term}”. Try a simpler name, or enter the values yourself.
@@ -167,7 +161,7 @@ function DatabaseResults({ database, onPick }) {
       ) : (
         <section className="food-results">
           <h3>Database results for “{term}”</h3>
-          <p className="food-hint" role="status">Estimate — check the label. Values are per 100 g.</p>
+          <p className="food-hint" role="status">Estimates per 100 g. If your food has a label, check it.</p>
           <ul>
             {results.map((food, index) => (
               <FoodOption
@@ -179,7 +173,7 @@ function DatabaseResults({ database, onPick }) {
               />
             ))}
           </ul>
-          <p className="food-hint">Food data from Open Food Facts and USDA FoodData Central.</p>
+          <p className="food-hint">Food data from USDA FoodData Central.</p>
         </section>
       )}
     </>

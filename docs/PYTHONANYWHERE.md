@@ -130,10 +130,10 @@ Finally press **Reload** on the Web tab. User data in `~/cutsmart-data` is not a
 The zip also contains `sw.js`, `manifest.webmanifest` and `icons/` (the installable app).
 Flask serves them; don't add static-file mappings for them, only for `/assets/`.
 
-## Food search (USDA key and allowlist check)
+## Food search (USDA key and connection check)
 
-Food search asks two free databases: Open Food Facts (no key) and USDA FoodData Central
-(free key). If one of them fails, the search still shows results from the other.
+Food search asks USDA FoodData Central (free key). Open Food Facts was dropped on
+2026-12-26. A failed search is written to the error log as `Food search: usda failed (...)`.
 
 ### Set the USDA key (once)
 
@@ -153,28 +153,30 @@ Without a key the app uses USDA's shared `DEMO_KEY`, which allowed only
 
 3. Save and press **Reload**. The key lives only in this file; never put it on GitHub.
 
-### Check that PythonAnywhere can reach both databases
+### Check that PythonAnywhere can reach USDA
 
-Free accounts can only reach websites on PythonAnywhere's allowlist. After `git pull`, before
-pressing **Reload**, run this in a Bash console (it does not touch the database):
+Free accounts can only reach websites on PythonAnywhere's allowlist. After `git pull`, run
+this in a Bash console (it does not touch the database). It asks for your key without
+showing it; press Enter with no key to use `DEMO_KEY`:
 
 ```bash
-cd ~/cutsmart/backend && python3 -c "
+cd ~/cutsmart/backend && read -s -p "USDA key: " USDA_API_KEY && export USDA_API_KEY && echo && python3 -c "
 import food_lookup as f
-for name, url, parse in f.SOURCES:
+name, build, parse = f.SOURCES[0]
+for attempt in range(5):
+    url, body = build('banana')
     try:
-        print(name, 'OK,', len(parse(f._fetch_json(url('banana'), {'User-Agent': f.USER_AGENT}))), 'foods')
+        print(name, 'OK,', len(parse(f._fetch_json(url, {'User-Agent': f.USER_AGENT}, body))), 'foods')
     except Exception as error:
-        print(name, 'FAILED:', error)
+        print(name, 'FAILED:', type(error).__name__, error)
 "
 ```
 
-- `OK` for both: nothing else to do.
-- `403 Forbidden` or a proxy error: that site is not on the allowlist
-  (https://www.pythonanywhere.com/whitelist/). Search keeps working with the other database;
-  you can ask PythonAnywhere support to add the site.
-- `429` for `usda`: the shared `DEMO_KEY` is used up. The console does not see the key from the
-  WSGI file, so this does not mean your own key is wrong.
+- `OK` five times: nothing else to do.
+- `403 Forbidden`: the key is wrong or not active yet, or (with a proxy error) the site is
+  not on the allowlist (https://www.pythonanywhere.com/whitelist/).
+- `429`: too many requests for this key (with `DEMO_KEY`, it is used up).
+- `400 Bad Request`: the old way of asking USDA; check that `git pull` brought the new code.
 
 ## Every month (free plan)
 

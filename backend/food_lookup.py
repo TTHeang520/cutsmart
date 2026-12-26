@@ -1,10 +1,13 @@
-"""Food search in two free databases: Open Food Facts and USDA FoodData Central.
+"""Food search in USDA FoodData Central (free, needs USDA_API_KEY in production).
 
 Every value is an estimate per 100 g. No Flask here; the routes are in routes_food.py.
+Open Food Facts was dropped on 2026-12-26: its name search was noisy, and asking two
+databases one after the other doubled the wait. It may return with barcode scanning.
 """
 import http.client
 import io
 import json
+import logging
 import math
 import os
 import socket
@@ -15,11 +18,19 @@ from urllib.parse import quote, urlencode
 
 from database import get_db_connection
 
-RESULTS_PER_SOURCE = 10
+RESULTS_PER_SOURCE = 20
 SOURCE_TIMEOUT_SECONDS = 5
 CACHE_SECONDS = 7 * 24 * 60 * 60
+# Part of every cache key. Change it when the results change shape or source, so rows
+# saved by an older version are not shown again (they expire after CACHE_SECONDS).
+CACHE_VERSION = "v2"
+# Nutrient numbers for kcal, in order of preference. Foundation foods have no 208:
+# they give 958 (Atwater specific factors, like the older 208) and 957 (general factors).
+CALORIE_NUMBERS = ("208", "958", "957")
 USER_AGENT = "CutSmart/1.1 (+https://github.com/TTHeang520/cutsmart)"
 MAX_NAME_LENGTH = 100  # same limit as food_name in the food log
+
+logger = logging.getLogger(__name__)
 
 
 def _number(value):
@@ -63,60 +74,42 @@ def _records(payload, key):
     return [record for record in records if isinstance(record, dict)]
 
 
-def parse_open_food_facts(payload):
-    items = []
-    for product in _records(payload, "products"):
-        nutriments = product.get("nutriments")
-        if not isinstance(nutriments, dict):
-            continue
-        items.append(_item(
-            product.get("product_name"), product.get("brands"),
-            nutriments.get("energy-kcal_100g"), nutriments.get("proteins_100g"),
-            nutriments.get("carbohydrates_100g"), nutriments.get("fat_100g"),
-            "open_food_facts", product.get("code"),
-        ))
-    return [item for item in items if item]
-
-
 def parse_usda(payload):
     items = []
     for food in _records(payload, "foods"):
         records = food.get("foodNutrients")
         if not isinstance(records, list):
             continue
-        # Nutrient numbers: 208 kcal, 203 protein, 205 carbs, 204 fat.
+        # Nutrient numbers: kcal (CALORIE_NUMBERS), 203 protein, 205 carbs, 204 fat.
         nutrients = {
             str(nutrient.get("nutrientNumber")): nutrient.get("value")
             for nutrient in records if isinstance(nutrient, dict)
         }
+        calories = next((nutrients[number] for number in CALORIE_NUMBERS
+                         if nutrients.get(number) is not None), None)
         items.append(_item(
             food.get("description"), food.get("brandName") or food.get("brandOwner"),
-            nutrients.get("208"), nutrients.get("203"),
+            calories, nutrients.get("203"),
             nutrients.get("205"), nutrients.get("204"),
             "usda", food.get("fdcId"),
         ))
     return [item for item in items if item]
 
 
-def _open_food_facts_url(query):
-    return "https://world.openfoodfacts.org/cgi/search.pl?" + urlencode({
-        "search_terms": query, "search_simple": 1, "json": 1,
-        "page_size": RESULTS_PER_SOURCE, "fields": "code,product_name,brands,nutriments",
-    }, quote_via=quote)
+def _usda_request(query):
+    """USDA's gateway often answers GET searches with 400; POST with a JSON body did not
+    fail once in testing on PythonAnywhere (2026-12-26). Returns (url, json body)."""
+    key = os.environ.get("USDA_API_KEY") or "DEMO_KEY"
+    return (
+        "https://api.nal.usda.gov/fdc/v1/foods/search?" + urlencode({"api_key": key}, quote_via=quote),
+        {"query": query, "pageSize": RESULTS_PER_SOURCE,
+         "dataType": ["Foundation", "SR Legacy", "Survey (FNDDS)"]},
+    )
 
 
-def _usda_url(query):
-    return "https://api.nal.usda.gov/fdc/v1/foods/search?" + urlencode({
-        "query": query, "pageSize": RESULTS_PER_SOURCE,
-        "dataType": "Foundation,SR Legacy,Survey (FNDDS)",
-        "api_key": os.environ.get("USDA_API_KEY") or "DEMO_KEY",
-    }, quote_via=quote)
-
-
-# In the order the results are shown.
+# (name, build_request(query) -> (url, json body or None), parse(payload) -> items)
 SOURCES = (
-    ("open_food_facts", _open_food_facts_url, parse_open_food_facts),
-    ("usda", _usda_url, parse_usda),
+    ("usda", _usda_request, parse_usda),
 )
 
 
@@ -209,12 +202,17 @@ class _DeadlineHandler(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
         return self._open(_DeadlineHTTPSConnection, request)
 
 
-def _fetch_json(url, headers):
-    """GET one JSON document. The USDA gateway sometimes answers a valid request
-    with 400, so gateway errors get one more try before the same deadline."""
+def _fetch_json(url, headers, body=None):
+    """GET one JSON document, or POST `body` as JSON when given. The USDA gateway
+    sometimes answers a valid request with 400, so gateway errors get one more try
+    before the same deadline."""
     deadline = time.monotonic() + SOURCE_TIMEOUT_SECONDS
     opener = urllib.request.build_opener(_DeadlineHandler(deadline))
-    request = urllib.request.Request(url, headers=headers)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers = {**headers, "Content-Type": "application/json"}
+    request = urllib.request.Request(url, data=data, headers=headers)
     try:
         response = opener.open(request)
     except urllib.error.HTTPError as error:
@@ -261,12 +259,12 @@ def _write_cache(query_key, results):
 
 
 def search_foods(query, fetch=None):
-    """Search both databases. A failed source is listed in sources_failed, never raised.
+    """Search the food database. A failed source is listed in sources_failed, never raised.
 
     Only complete results are cached, so a source that was down is tried again next time.
     """
     query = query.strip()
-    query_key = query.lower()
+    query_key = f"{CACHE_VERSION}:{query.lower()}"
     cached = _read_cache(query_key)
     if cached is not None:
         return {"results": cached, "sources_failed": [], "cached": True}
@@ -274,10 +272,17 @@ def search_foods(query, fetch=None):
     fetch = fetch or _fetch_json
 
     def ask(source):
-        _, build_url, parse = source
+        name, build_request, parse = source
+        url, body = build_request(query)
         try:
-            return parse(fetch(build_url(query), {"User-Agent": USER_AGENT}))[:RESULTS_PER_SOURCE]
-        except Exception:  # Timeouts, HTTP errors, HTML pages, changed formats: all "source failed".
+            return parse(fetch(url, {"User-Agent": USER_AGENT}, body))[:RESULTS_PER_SOURCE]
+        except Exception as error:  # Timeouts, HTTP errors, HTML pages, changed formats: all "source failed".
+            # Goes to the server's error log. Never log the URL: it holds the API key.
+            message = str(error)
+            key = os.environ.get("USDA_API_KEY")
+            if key:
+                message = message.replace(key, "***")
+            logger.warning("Food search: %s failed (%s: %s)", name, type(error).__name__, message[:200])
             return None
 
     # One after the other: PythonAnywhere does not support threads in web apps.

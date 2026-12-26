@@ -1,8 +1,8 @@
 # CutSmart Project Handoff
 
 This document is the working context for a new developer or a new AI assistant.
-Last reconciled with source: 2026-12-26, `main` at `8e4e775` plus the v1.1.0 release
-branch (PRs #1-#16).
+Last reconciled with source: 2026-12-26, `main` at `a4e43b4` (PRs #1-#17) plus the
+food search fix (v1.1.1).
 Check `git log` and open GitHub issues first: this is a dated snapshot.
 
 ## 1. Project in One Paragraph
@@ -37,7 +37,7 @@ cutsmart/
 |  |- planner.py             Calorie plan for each goal (pure math, no database)
 |  |- nutrition_rules.py     Yellow warnings ("checks") for unusual plans
 |  |- progress.py            Weight-trend check against the goal
-|  |- food_lookup.py         Open Food Facts / USDA search, parsing and 7-day cache
+|  |- food_lookup.py         USDA food search, parsing and 7-day cache
 |  |- routes_food.py         Blueprint: recent foods and food search routes
 |  |- auth.py                Sessions, CSRF, ownership checks, login rate limits
 |  |- config.py              Data directory and production settings
@@ -161,11 +161,16 @@ user's lifetime activity.
 ### Food search (v1.1.0)
 
 - `GET /api/foods/recent/<user_id>` lists the user's recent foods.
-- `GET /api/food-search?q=` asks Open Food Facts and USDA FoodData Central one after
-  the other (PythonAnywhere web apps can't use threads), with one 5-second deadline per
-  database. Values are per 100 g. Results are cached for 7 days in `food_search_cache`;
-  failed lookups are not cached. Limit: 20 searches per 5 minutes per user. If one
-  database fails, the other's results are still returned (`sources_failed`).
+- `GET /api/food-search?q=` asks USDA FoodData Central (Foundation, SR Legacy and Survey
+  foods) with a 5-second deadline. Values are per 100 g. Results are cached for 7 days in
+  `food_search_cache` (keys start with `CACHE_VERSION`, so changing it hides older rows);
+  failed lookups are not cached and are logged to the server's error log (never the key).
+  Limit: 20 searches per 5 minutes per user. A failure returns `sources_failed: ["usda"]`.
+- The search is a **POST** with a JSON body: USDA's gateway often answered GET searches
+  with "400 Bad Request" (7 of 10 from PythonAnywhere on 2026-12-26; POST 10 of 10 OK).
+- Foundation foods have no nutrient 208 (kcal); calories fall back to 958, then 957.
+- Open Food Facts was removed on 2026-12-26 (noisy name search, slower). It may return
+  for barcode scanning.
 - USDA needs `USDA_API_KEY`; without it the shared `DEMO_KEY` is used, which runs out
   after a few searches.
 
@@ -461,6 +466,8 @@ a verbatim transcript of every past conversation.
 | Trackers redesign | Workout, Weight and Calendar pages; PR #14 |
 | Food page and Settings | Food search UI, optional macros, Settings page; PR #15 |
 | Plan and dashboard | Five-step wizard with explicit Save, goal-aware dashboard and journeys, outages no longer log out; PR #16 |
+| v1.1.0 release | Final fixes and docs; PR #17, live 2026-12-26 |
+| Food search fix | USDA only, searched by POST; Foundation food calories; failures logged (v1.1.1) |
 
 GitHub repository: https://github.com/TTHeang520/cutsmart
 
