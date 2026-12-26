@@ -1,0 +1,62 @@
+/* Workout and Weight pages. */
+.cs-tracker { display: grid; gap: var(--cs-space-4); min-width: 0; color: var(--cs-text); font: var(--cs-text-md)/1.5 var(--cs-font); }
+.cs-tracker > * { min-width: 0; }
+.cs-tracker .cs-page-header { margin-bottom: 0; }
+.cs-tracker h3 { margin: var(--cs-space-4) 0 var(--cs-space-3); font-size: var(--cs-text-md); }
+.cs-tracker .cs-card > .cs-banner { margin-bottom: var(--cs-space-4); }
+.cs-tracker .cs-progress { margin-top: var(--cs-space-4); }
+.cs-tracker-grid { display: grid; gap: var(--cs-space-4); }
+.cs-tracker-grid > * { min-width: 0; }
+.cs-notice:empty { display: none; }
+.cs-notice:focus { outline: none; }
+.cs-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.cs-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cs-space-3); margin: 0; }
+.cs-stats--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cs-stats dt { color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-stats dd { margin: 0; font-size: var(--cs-text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.cs-form { display: grid; gap: var(--cs-space-4); }
+.cs-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cs-space-3); }
+.cs-form label { display: grid; align-content: start; gap: var(--cs-space-2); min-width: 0; color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-form :is(input, select) { width: 100%; min-width: 0; min-height: 48px; padding: var(--cs-space-3); border: 1px solid var(--cs-line); border-radius: var(--cs-radius-sm); color: var(--cs-text); background: var(--cs-bg); font: var(--cs-text-md)/1.4 var(--cs-font); }
+.cs-form :is(input, select):disabled { opacity: .6; }
+.cs-form ::placeholder { color: var(--cs-text-subtle); opacity: 1; }
+.cs-form summary { min-height: 44px; display: flex; align-items: center; gap: var(--cs-space-2); color: var(--cs-accent); font-size: var(--cs-text-sm); cursor: pointer; }
+.cs-form summary::before { content: "+"; font-size: var(--cs-text-lg); }
+.cs-form details[open] > summary::before { content: "−"; }
+.cs-hint { margin: 0; color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-target-reached { margin-top: var(--cs-space-4); color: var(--cs-accent); }
+.cs-actions { display: flex; flex-wrap: wrap; gap: var(--cs-space-3); }
+.cs-dialog .cs-actions { margin-top: var(--cs-space-4); }
+
+.cs-entry-list, .cs-week { list-style: none; margin: 0; padding: 0; }
+.cs-entry-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--cs-space-3); padding: var(--cs-space-3) 0; border-top: 1px solid var(--cs-line); }
+.cs-entry-list li:first-child { border-top: 0; }
+.cs-entry-list li.is-editing { box-shadow: inset 3px 0 var(--cs-accent); padding-left: var(--cs-space-3); }
+.cs-entry-icon { display: inline-flex; color: var(--cs-accent); }
+.cs-entry-text { grid-column: 2; display: grid; min-width: 0; }
+.cs-entry-text:first-child { grid-column: 1 / 3; }
+.cs-entry-text small { color: var(--cs-text-muted); font-size: var(--cs-text-sm); overflow-wrap: anywhere; }
+.cs-entry-value { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs-entry-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+
+.cs-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--cs-space-1); margin-bottom: var(--cs-space-4); }
+.cs-week li { position: relative; padding: var(--cs-space-2) 0 var(--cs-space-4); border: 1px solid var(--cs-line); border-radius: var(--cs-radius-sm); color: var(--cs-text-muted); font-size: var(--cs-text-xs); text-align: center; }
+.cs-week li[aria-current] { border-color: var(--cs-accent); color: var(--cs-text); }
+.cs-week li.has-workout::after { content: ""; position: absolute; bottom: 6px; left: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--cs-accent); }
+
+.cs-range { display: flex; flex-wrap: wrap; gap: var(--cs-space-1); margin-bottom: var(--cs-space-4); }
+.cs-range button { flex: 1 1 auto; min-height: 44px; padding: 0 var(--cs-space-1); border: 1px solid var(--cs-line); border-radius: var(--cs-radius-sm); color: var(--cs-text-muted); background: transparent; box-shadow: none; font: 600 var(--cs-text-sm)/1.4 var(--cs-font); }
+.cs-range button[aria-pressed="true"] { border-color: var(--cs-accent); color: var(--cs-on-accent); background: var(--cs-accent); }
+.cs-tracker .weight-chart-wrap { grid-template-rows: 240px auto; }
+/* A label per entry runs off the card, so keep the first and the last. */
+.cs-tracker .weight-chart-x-axis > span:not(:first-child, :last-child) { display: none; }
+
+@media (min-width: 768px) {
+  .cs-tracker .cs-card > .cs-stats:not(.cs-stats--three) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .cs-tracker { gap: var(--cs-space-5); }
+  .cs-tracker-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: var(--cs-space-5); }
+}

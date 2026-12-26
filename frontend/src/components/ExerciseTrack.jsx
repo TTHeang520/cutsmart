@@ -54,7 +54,7 @@ function ExerciseTrack({ plan, theme, onBackHome }) {
         </button>
         <div>
           <span className="daily-eyebrow">{theme.eyebrow}</span>
-          <h2>Exercise Track</h2>
+          <h2>Workout ideas</h2>
           <p>
             Today’s movement goal is about{" "}
             <strong>{formatNumber(exerciseGoal)} kcal</strong>. Pick a workout
@@ -194,7 +194,7 @@ function SelectedExercisePanel({ exercise, exerciseGoal, onChangeExercise }) {
           Suggested duration: <strong>{duration.minutes} min</strong>
         </p>
         <p>
-          Today’s exercise calorie goal:{" "}
+          Today’s workout calorie goal:{" "}
           <strong>{formatNumber(exerciseGoal)} kcal</strong>
         </p>
         {duration.isCapped && (
@@ -206,7 +206,7 @@ function SelectedExercisePanel({ exercise, exerciseGoal, onChangeExercise }) {
       <div className="timer-actions">
         <button type="button">Start timer</button>
         <button type="button" className="secondary-button" onClick={onChangeExercise}>
-          Change exercise
+          Change workout
         </button>
       </div>
     </div>
