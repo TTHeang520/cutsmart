@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Button from "../components/ui/Button";
+import DaySummary from "../components/DaySummary";
 import Card from "../components/ui/Card";
 import DataState from "../components/ui/DataState";
 import PageHeader from "../components/ui/PageHeader";
@@ -26,6 +27,9 @@ function Calendar() {
   const gridStart = getWeekDates(`${visibleMonth}-01`)[0];
   const activity = useServerData(fetchGridActivity, user?.id, gridStart);
   const details = useServerData(fetchEntriesForDate, user?.id, selectedDate);
+  // The server refuses dates after tomorrow; later days have nothing to sum up.
+  const canSummarise = selectedDate <= addDays(today, 1);
+  const summary = useServerData(fetchDaySummary, user?.id, canSummarise ? selectedDate : null);
 
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -100,6 +104,13 @@ function Calendar() {
         <Card>
           <p className="cs-eyebrow">Selected date</p>
           <h2>{formatLongDate(selectedDate)}</h2>
+          {canSummarise ? (
+            <DataState status={summary.status} errorText={summary.error} onRetry={summary.reload}>
+              {summary.data && <DaySummary summary={summary.data} isToday={selectedDate === today} />}
+            </DataState>
+          ) : (
+            <p className="cs-day-note">This day hasn&rsquo;t happened yet.</p>
+          )}
           <DataState status={details.status} errorText={details.error} onRetry={details.reload}>
             <DayEntries title="Food" entries={details.data?.food} emptyText="No meals logged." />
             <DayEntries title="Workout" entries={details.data?.workout} emptyText="No workouts logged." />
@@ -185,6 +196,10 @@ async function fetchEntriesForDate(userId, dateString) {
         ]
       : [],
   };
+}
+
+function fetchDaySummary(userId, dateString) {
+  return fetchCalendarJson(`${API_BASE_URL}/api/days/${userId}?date=${dateString}`);
 }
 
 async function fetchCalendarJson(url) {

@@ -1223,6 +1223,63 @@ a journey is not counted. The range may be at most 400 days.
 A streak is counted on the frontend as consecutive days with any log, ending today
 (today does not break the streak until it is over).
 
+## Day Summary (2026-12-28)
+
+Route:
+
+```text
+GET /api/days/<user_id>?date=<YYYY-MM-DD>
+```
+
+One day's totals across every journey, with the plan that was in force that day. Used by
+the calendar's day view. `date` is required and may be at most tomorrow (UTC), like log
+dates; otherwise 400. Another user's id returns 403.
+
+**Plan in force:** the newest journey whose first day (its starting weight's date) is on or
+before `date`; inside it, the latest plan saved on or before `date`, or the journey's first
+plan when the journey was back-dated. `null` before the first journey. Save times are UTC,
+so an update saved early in the morning in UTC+8 counts from the previous day.
+
+### For Success Response
+
+```json
+{
+  "success": true,
+  "message": "Day summary fetched successfully",
+  "date": "2026-10-05",
+  "plan": {
+    "goal": "lose",
+    "target_calories": 1798,
+    "maintenance_calories": 2098,
+    "daily_deficit": 500,
+    "exercise_deficit": 200,
+    "daily_surplus": 0,
+    "protein_g": 96,
+    "carbs_g": 241,
+    "fat_g": 50
+  },
+  "eaten": {
+    "calories": 850.5,
+    "protein_g": 35,
+    "carbs_g": 50,
+    "fat_g": 10,
+    "entries": 3,
+    "entries_without_macros": 2
+  },
+  "burned": { "calories": 300, "minutes": 40, "entries": 1 },
+  "weight_kg": 79.35,
+  "track_macros": false
+}
+```
+
+- `entries_without_macros`: meals missing at least one of protein, carbs or fat (their
+  macro totals are too low).
+- `weight_kg`: that day's weight (the in-force journey's entry first, an ordinary entry
+  before the starting weight), or `null`.
+- The frontend shows the day's balance as `maintenance_calories + burned − eaten`
+  (positive = deficit), only when at least one meal is logged. Workouts never change the
+  food target.
+
 ## Weight Log
 
 Weight Log allows a registered user to record body weight by date inside the user's active journey.

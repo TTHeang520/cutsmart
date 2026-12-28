@@ -1,0 +1,24 @@
+/* Day summary card body: dashboard (today) and calendar (any day). */
+.cs-day-summary { display: grid; gap: var(--cs-space-3); min-width: 0; }
+.cs-day-summary p { margin: 0; }
+
+.cs-day-hero { color: var(--cs-text-muted); line-height: 1.2; }
+.cs-day-hero strong { color: var(--cs-text); font-size: var(--cs-text-hero); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.cs-day-hero.is-over, .cs-day-hero.is-over strong { color: var(--cs-warning); }
+.cs-day-note { color: var(--cs-text-muted); }
+
+.cs-day-macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--cs-space-3); padding-top: var(--cs-space-3); border-top: 1px solid var(--cs-line); }
+.cs-day-line strong, .cs-day-target strong { color: var(--cs-text); font-variant-numeric: tabular-nums; }
+.cs-day-line { color: var(--cs-text-muted); }
+.cs-day-help, .cs-day-estimate { color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-day-estimate { color: var(--cs-text-subtle); font-size: var(--cs-text-xs); }
+
+/* Balance: green when on track, amber when short or above plan, never red (a short day isn't a failure). */
+.cs-day-balance { display: grid; gap: var(--cs-space-1); padding: var(--cs-space-3) var(--cs-space-4); border: 1px solid var(--cs-line); border-left-width: 4px; border-radius: var(--cs-radius-sm); background: var(--cs-surface-raised); }
+.cs-day-balance.is-on_track { border-left-color: var(--cs-accent); }
+.cs-day-balance.is-short, .cs-day-balance.is-above { border-left-color: var(--cs-warning); }
+.cs-day-balance-label { color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
+.cs-day-balance-value { color: var(--cs-text); font-size: var(--cs-text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cs-day-summary .cs-day-tip { margin-top: var(--cs-space-1); color: var(--cs-accent); font-size: var(--cs-text-sm); }
+
+.cs-day-target { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--cs-space-1) var(--cs-space-4); color: var(--cs-text-muted); font-size: var(--cs-text-sm); }
