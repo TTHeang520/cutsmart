@@ -100,9 +100,13 @@ user's lifetime activity.
 - Register user with username, email, and hashed password.
 - Login validates email and password, then the frontend stores the returned user
   object in browser `localStorage`.
-- Login also creates an opaque eight-hour server-side session. Only a SHA-256
+- Login also creates an opaque server-side session. Only a SHA-256
   hash of its random token is stored in `auth_sessions`; the browser receives
   the token in the HttpOnly `cutsmart_session` cookie with SameSite=Lax.
+- "Keep me logged in" (ticked by default, login field `remember`): the session lasts
+  30 days and is renewed while the app is used (at most one database write a day,
+  in `auth.py` `renew_session`). Unticked: 8 hours, not renewed, and the cookie ends
+  when the browser closes. Sessions from before this change keep 8 hours.
 - Every private API request checks that session and rejects mismatched user IDs.
 - Authenticated writes require a session-specific CSRF token. All writes,
   including login/register, require `X-CutSmart-Request: 1`.

@@ -211,6 +211,49 @@
   font-weight: 650;
 }
 
+/* .auth-form prefix: older App.css rules style every .auth-form label and input. */
+.auth-form .auth-remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 2px;
+  color: #f8fafc;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.auth-form .auth-remember input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  accent-color: #7cff6b;
+  cursor: pointer;
+}
+
+.auth-form .auth-remember input:focus-visible {
+  outline: 2px solid #7cff6b;
+  outline-offset: 2px;
+}
+
+.auth-remember span {
+  display: grid;
+  gap: 2px;
+}
+
+.auth-remember small {
+  color: rgba(248, 250, 252, 0.6);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .auth-message {
   margin: 0;
   padding: 12px 14px;

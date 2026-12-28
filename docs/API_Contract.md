@@ -285,10 +285,24 @@ JSON message and Retry-After seconds. See DEPLOYMENT.md for trusted proxy setup.
 
 All API routes except login, register and the health check require the
 `cutsmart_session` HttpOnly cookie. Login now returns `csrf_token` and sets this
-cookie; sessions expire after eight hours. Every write request requires
+cookie. How long a session lasts depends on the login's `remember` field
+(see "Staying logged in" below). Every write request requires
 `X-CutSmart-Request: 1`; authenticated writes also require `X-CSRF-Token`.
 Existing user_id fields must match the authenticated account (otherwise 403).
 Missing or expired sessions return 401. Photos require authenticated ownership.
+
+### Staying logged in (2026-12-28)
+
+`POST /api/login` accepts an optional boolean `remember` (default `true`; any
+other type returns 400 "remember must be true or false").
+
+| `remember` | Server session | Cookie |
+| --- | --- | --- |
+| `true` (default, "Keep me logged in" ticked) | 30 days, renewed to 30 days by a request that passes every check, at most once a day | `Max-Age=2592000`, sent again on renewal |
+| `false` (shared computer) | 8 hours, never renewed | no `Max-Age`/`Expires`: ends when the browser closes |
+
+A renewal never happens on logout, on a rejected request (bad CSRF token, other
+user's id) or for sessions created before this change (they keep 8 hours).
 
 `GET /api/session` returns success, user_id and csrf_token.
 `POST /api/logout` revokes the session and clears its cookie.
@@ -384,9 +398,12 @@ Frontend should send JSON with these exact key names:
 ```json
 {
   "email": "wj@example.com",
-  "password": "123456"
+  "password": "123456",
+  "remember": true
 }
 ```
+
+`remember` is optional (default `true`); see "Staying logged in".
 
 ### For Success Response
 

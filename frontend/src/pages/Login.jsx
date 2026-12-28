@@ -11,6 +11,7 @@ function Login() {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(true);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -23,7 +24,7 @@ function Login() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, remember }),
       });
 
       const data = await response.json();
@@ -117,6 +118,18 @@ function Login() {
               >
                 {showPassword ? "◌" : "◎"}
               </button>
+              </span>
+            </label>
+
+            <label className="auth-remember">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(event) => setRemember(event.target.checked)}
+              />
+              <span>
+                Keep me logged in
+                <small>Untick on a shared computer.</small>
               </span>
             </label>
 
