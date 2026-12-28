@@ -39,6 +39,7 @@ cutsmart/
 |  |- progress.py            Weight-trend check against the goal
 |  |- food_lookup.py         USDA food search, parsing and 7-day cache
 |  |- routes_food.py         Blueprint: recent foods and food search routes
+|  |- routes_days.py         Blueprint: one day's totals with the plan in force that day
 |  |- auth.py                Sessions, CSRF, ownership checks, login rate limits
 |  |- config.py              Data directory and production settings
 |  |- pythonanywhere_wsgi.py Hosted entry point (production mode, data dir, proxy)
@@ -51,10 +52,10 @@ cutsmart/
 |  |- public/                manifest.webmanifest, sw.js (service worker), icons/
 |  |- src/App.jsx            React routes
 |  |- src/pages/             Screens and API calls
-|  |- src/components/        App shell (SideNav, BottomNav, AppLayout) and page parts
+|  |- src/components/        App shell (SideNav, BottomNav, AppLayout) and page parts (DaySummary: dashboard + calendar)
 |  |- src/components/ui/     Shared Card, Button, ProgressBar, StatusBanner, DataState, Dialog, PageHeader
 |  |- src/styles/            tokens.css (--cs-* design tokens) and one CSS file per feature
-|  |- src/utils/             api.js, planRules.js, preferences.js, useServerData.js, date/weight helpers
+|  |- src/utils/             api.js, planRules.js, preferences.js, useServerData.js, daySummary.js (day balance), date/weight helpers
 |  |- src/data/              Exercise options and plan/journey themes
 |  `- package.json           Node dependencies and scripts
 |- docs/API_Contract.md      Frontend/backend API documentation
@@ -254,6 +255,7 @@ High-level route groups:
 | Preferences | `GET/PUT /api/users/<user_id>/preferences` |
 | Progress | `GET /api/progress/<user_id>` |
 | Activity | `GET /api/activity/<user_id>?start=&end=` (per-day totals for dashboard, streak and calendar) |
+| Day summary | `GET /api/days/<user_id>?date=` (one day's totals and the plan in force that day; calendar day view) |
 | Archived journey data | `GET /api/users/<user_id>/journeys/<journey_id>/weights`, `/foods`, `/exercises` |
 
 Ownership pattern: write/update/delete requests include `user_id`; database

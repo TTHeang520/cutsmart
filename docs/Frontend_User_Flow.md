@@ -87,13 +87,21 @@ With a saved plan, `/plan` shows the plan summary and "Change your plan":
 ## Dashboard
 
 - Greeting with an account menu (Settings, Log out).
-- **Today's intake:** calories remaining, or "X kcal over your target"; eaten vs target;
-  daily target and deficit/surplus.
+- **Today's intake** (the day summary card, shared with the calendar): calories
+  remaining, or "X kcal over your target"; eaten vs target; workout burn vs the workout
+  target (weight loss with a workout share); the day's balance; daily target and
+  deficit/surplus.
+- **Day's balance** (once a meal is logged): about `maintenance + burned − eaten`, labelled
+  "so far" today, as a deficit (lose), surplus (build) or balance against maintenance
+  (maintain), with the sum shown as an estimate. Today it also says where the day ends if
+  the rest of the food target is eaten. The food target never changes with workouts: extra
+  workouts add to the deficit, and a missed workout shows a tip suggesting activity, never
+  eating less.
 - **Macro bars** (only when macro tracking is on). Meals logged without macros are counted
   and flagged, because they make the totals too low.
 - **Quick buttons:** Add meal, Workout, Weight. They open those pages with the first field
   focused (`?add=1`).
-- Today's activity list and progress toward the daily workout burn target.
+- Today's activity list (meals and workouts in time order).
 - Weight trend card with a chart and "View weight".
 - This week: a 7-day strip and the logging streak.
 - **Progress check:** after at least two weight entries spanning two weeks (within the last
@@ -127,7 +135,10 @@ With a saved plan, `/plan` shows the plan summary and "Change your plan":
 ## Calendar
 
 A month grid starting on Monday. Dots mark days with food, workouts or weight; a Today
-button jumps back. Choosing a day shows its entries.
+button jumps back. Choosing a day shows the day summary card (as on the dashboard, using
+the plan in force that day; past days say whether the deficit/surplus was on track,
+short or, for building, above plan, never in red) and then its entries. Days before the
+first journey say no plan was active; days after tomorrow say the day hasn't happened yet.
 
 ## Journey History and Journey Overview
 

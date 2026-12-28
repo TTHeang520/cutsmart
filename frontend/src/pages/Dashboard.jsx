@@ -2,27 +2,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Check, Dumbbell, Plus, Utensils } from "lucide-react";
 import dashboardMascot from "../assets/companions/dashboard_mascot.webp";
+import DaySummary from "../components/DaySummary";
 import WeightLineChart from "../components/WeightLineChart";
 import Card from "../components/ui/Card";
 import DataState from "../components/ui/DataState";
 import PageHeader from "../components/ui/PageHeader";
-import ProgressBar from "../components/ui/ProgressBar";
 import StatusBanner from "../components/ui/StatusBanner";
-import { getEnergySummary, getPlanTheme } from "../data/planThemes";
 import { calculateStreak, fetchDailyActivity } from "../utils/activityUtils";
 import { apiFetch, clearLocalAccountData } from "../utils/api";
+import { buildDaySummary } from "../utils/daySummary";
 import { addDays, getToday, getWeekDates } from "../utils/dateUtils";
 import { cachePlan, fetchLatestPlan, readCachedPlan } from "../utils/latestPlan";
 import { getGoalLabel } from "../utils/planRules";
 import { usePreferences } from "../utils/preferences";
 import { formatMeasurement, getWeightStats } from "../utils/weightUtils";
 import "../styles/goals.css";
-
-const macros = [
-  { field: "protein_g", label: "Protein (g)", tone: "accent" },
-  { field: "carbs_g", label: "Carbs (g)", tone: "carbs" },
-  { field: "fat_g", label: "Fat (g)", tone: "fat" },
-];
 
 function Dashboard() {
   const user = JSON.parse(localStorage.getItem("user") || "null");
@@ -73,6 +67,7 @@ function Dashboard() {
               <IntakeCard
                 plan={plan}
                 foods={foods}
+                exercises={exercises}
                 isTrackingMacros={preferences.track_macros}
                 onRetry={retryFailed}
               />
@@ -82,7 +77,7 @@ function Dashboard() {
                 <Link className="cs-button cs-button--secondary" to="/weight-track?add=1"><Plus size={18} aria-hidden="true" />Weight</Link>
               </nav>
               <ProgressNotice userId={userId} progress={progress.data} />
-              <ActivityCard plan={plan} foods={foods} exercises={exercises} onRetry={retryFailed} />
+              <ActivityCard foods={foods} exercises={exercises} onRetry={retryFailed} />
             </div>
 
             <div className="goal-column">
@@ -179,50 +174,19 @@ function AccountMenu({ user }) {
   );
 }
 
-function IntakeCard({ plan, foods, isTrackingMacros, onRetry }) {
-  const target = Number(plan.target_calories);
-  const eaten = sumBy(foods.data, "calories");
-  const difference = Math.round(target) - Math.round(eaten);
-  const energy = getEnergySummary(plan);
-  const mealsWithoutMacros = (foods.data || []).filter((food) =>
-    macros.some(({ field }) => food[field] === null || food[field] === undefined)
-  ).length;
-
+function IntakeCard({ plan, foods, exercises, isTrackingMacros, onRetry }) {
   return (
     <Card tone="raised">
       <div className="goal-card-heading">
         <h2>Your daily intake</h2>
         <span className="goal-pill">{getGoalLabel(plan.goal)}</span>
       </div>
-      <DataState status={foods.status} errorText="We couldn't load today's meals." onRetry={onRetry}>
-        <p className={difference < 0 ? "goal-hero is-over" : "goal-hero"}>
-          <strong>{formatNumber(Math.abs(difference))}</strong>{" "}
-          {difference < 0 ? "kcal over your target" : `kcal ${getPlanTheme(plan).remaining}`}
-        </p>
-        <ProgressBar label="Eaten today (kcal)" value={Math.round(eaten)} target={Math.round(target)} />
-        {isTrackingMacros && (
-          <div className="goal-macros">
-            {macros.map(({ field, label, tone }) => (
-              <ProgressBar
-                key={field}
-                label={label}
-                tone={tone}
-                value={Math.round(sumBy(foods.data, field))}
-                target={Number(plan[field])}
-              />
-            ))}
-          </div>
-        )}
-        {isTrackingMacros && mealsWithoutMacros > 0 && (
-          <p className="goal-help">
-            {mealsWithoutMacros} {mealsWithoutMacros === 1 ? "meal has" : "meals have"} missing macros, so these totals are too low.
-          </p>
-        )}
+      <DataState status={combineStatus(foods, exercises)} errorText="We couldn't load today's meals and workouts." onRetry={onRetry}>
+        <DaySummary
+          isToday
+          summary={buildDaySummary({ plan, foods: foods.data, exercises: exercises.data, trackMacros: isTrackingMacros })}
+        />
       </DataState>
-      <p className="goal-target-line">
-        <span>Daily target <strong>{formatNumber(target)} kcal</strong></span>
-        <span>{plan.goal === "maintain" ? energy.value : <>{energy.label} <strong>{energy.value}</strong></>}</span>
-      </p>
     </Card>
   );
 }
@@ -251,12 +215,10 @@ function ProgressNotice({ userId, progress }) {
   );
 }
 
-function ActivityCard({ plan, foods, exercises, onRetry }) {
+function ActivityCard({ foods, exercises, onRetry }) {
   const status = combineStatus(foods, exercises);
   const meals = foods.data || [];
   const workouts = exercises.data || [];
-  const burned = sumBy(workouts, "calories_burned");
-  const burnTarget = Number(plan.exercise_deficit) || 0;
   const entries = [
     ...meals.map((food) => ({
       key: `food-${food.id}`,
@@ -304,13 +266,6 @@ function ActivityCard({ plan, foods, exercises, onRetry }) {
           ))}
         </ul>
       </DataState>
-      {status === "ready" && burnTarget > 0 && (
-        <p className="goal-help">
-          {burned >= burnTarget
-            ? `Workout target reached: ${formatNumber(burned)} of ${formatNumber(burnTarget)} kcal burned.`
-            : `${formatNumber(burned)} of ${formatNumber(burnTarget)} kcal burned towards today's workout target.`}
-        </p>
-      )}
     </Card>
   );
 }
@@ -559,10 +514,6 @@ function getStreakMessage(streak, activityDays, today) {
   }
 
   return loggedToday ? "Today is logged. Keep it going tomorrow." : "Log something today to keep your streak alive.";
-}
-
-function sumBy(items, field) {
-  return (items || []).reduce((total, item) => total + Number(item[field] || 0), 0);
 }
 
 function formatCount(count, noun) {
