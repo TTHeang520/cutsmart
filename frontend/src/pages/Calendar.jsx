@@ -198,8 +198,16 @@ async function fetchEntriesForDate(userId, dateString) {
   };
 }
 
-function fetchDaySummary(userId, dateString) {
-  return fetchCalendarJson(`${API_BASE_URL}/api/days/${userId}?date=${dateString}`);
+// A 404 here means the server doesn't have the summary route (e.g. an older backend), not an
+// empty day, so it is an error with Retry; null would leave the card loading forever.
+async function fetchDaySummary(userId, dateString) {
+  const data = await fetchCalendarJson(`${API_BASE_URL}/api/days/${userId}?date=${dateString}`);
+
+  if (!data) {
+    throw new Error("This day's summary isn't available right now.");
+  }
+
+  return data;
 }
 
 async function fetchCalendarJson(url) {

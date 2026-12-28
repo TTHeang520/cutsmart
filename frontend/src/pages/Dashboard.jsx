@@ -82,7 +82,7 @@ function Dashboard() {
 
             <div className="goal-column">
               <WeightCard plan={plan} weights={weights} onRetry={retryFailed} />
-              <WeekCard plan={plan} activity={activity} today={today} onRetry={retryFailed} />
+              <WeekCard activity={activity} today={today} onRetry={retryFailed} />
               <Card>
                 <div className="goal-card-heading">
                   <h2>Your plan</h2>
@@ -184,6 +184,7 @@ function IntakeCard({ plan, foods, exercises, isTrackingMacros, onRetry }) {
       <DataState status={combineStatus(foods, exercises)} errorText="We couldn't load today's meals and workouts." onRetry={onRetry}>
         <DaySummary
           isToday
+          layout="dashboard"
           summary={buildDaySummary({ plan, foods: foods.data, exercises: exercises.data, trackMacros: isTrackingMacros })}
         />
       </DataState>
@@ -315,10 +316,10 @@ function WeightCard({ plan, weights, onRetry }) {
   );
 }
 
-function WeekCard({ plan, activity, today, onRetry }) {
+function WeekCard({ activity, today, onRetry }) {
   const days = activity.data || [];
   const streak = calculateStreak(days, today);
-  const week = getWeekSummary(days, today, plan);
+  const week = getWeekSummary(days, today);
 
   return (
     <Card>
@@ -341,8 +342,7 @@ function WeekCard({ plan, activity, today, onRetry }) {
         <p>{getStreakMessage(streak, days, today)}</p>
         {week.averageEaten !== null && (
           <p className="goal-help">
-            You ate {formatNumber(Math.round(week.averageEaten))} kcal a day on average ({formatCount(week.foodDayCount, "day")} with food logged)
-            {week.averageBalance !== null && `, about ${formatNumber(Math.round(Math.abs(week.averageBalance)))} kcal ${week.averageBalance < 0 ? "below" : "above"} what you burned`}.
+            Average eaten: {formatNumber(Math.round(week.averageEaten))} kcal a day ({formatCount(week.foodDayCount, "day")} logged).
           </p>
         )}
       </DataState>
@@ -477,7 +477,7 @@ function getPlanLine(plan) {
   return parts.join(" · ");
 }
 
-function getWeekSummary(activityDays, today, plan) {
+function getWeekSummary(activityDays, today) {
   const byDate = new Map(activityDays.map((day) => [day.date, day]));
   const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const days = getWeekDates(today).map((date, index) => ({
@@ -488,8 +488,6 @@ function getWeekSummary(activityDays, today, plan) {
   const foodDays = days
     .map((day) => byDate.get(day.date))
     .filter((day) => day && day.food_entries > 0 && day.date <= today);
-  const maintenance = Number(plan.maintenance_calories);
-
   if (foodDays.length === 0) {
     return { days, averageEaten: null };
   }
@@ -500,9 +498,6 @@ function getWeekSummary(activityDays, today, plan) {
     days,
     foodDayCount: foodDays.length,
     averageEaten: average(foodDays.map((day) => day.calories_eaten)),
-    averageBalance: maintenance
-      ? average(foodDays.map((day) => day.calories_eaten - maintenance - day.calories_burned))
-      : null,
   };
 }
 
