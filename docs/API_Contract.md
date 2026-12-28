@@ -1276,9 +1276,10 @@ so an update saved early in the morning in UTC+8 counts from the previous day.
   macro totals are too low).
 - `weight_kg`: that day's weight (the in-force journey's entry first, an ordinary entry
   before the starting weight), or `null`.
-- The frontend shows the day's balance as `maintenance_calories + burned − eaten`
-  (positive = deficit), only when at least one meal is logged. Workouts never change the
-  food target.
+- The frontend shows only eaten vs the food target, macros and burned vs the workout target;
+  it shows no deficit or verdict, because forgotten logs would make a day look better than
+  it was. Workouts never change the food target. If this route answers 404 (an older
+  backend), the calendar shows an error with Retry.
 
 ## Weight Log
 
