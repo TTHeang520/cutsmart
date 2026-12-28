@@ -9,6 +9,7 @@ import StatusBanner from "../components/ui/StatusBanner";
 import { fetchDailyActivity } from "../utils/activityUtils";
 import { apiFetch, API_BASE_URL } from "../utils/api";
 import { addDays, getToday, getWeekDates, toDateString } from "../utils/dateUtils";
+import { formatMeasurement } from "../utils/weightUtils";
 import "../styles/calendar.css";
 import { useServerData } from "../utils/useServerData";
 
@@ -179,7 +180,7 @@ async function fetchEntriesForDate(userId, dateString) {
             id: weightData.weight.id,
             // The starting weight comes from the plan, so the activity dots leave it out.
             title: weightData.weight.is_initial ? "Starting weight" : "Weight",
-            value: `${formatNumber(weightData.weight.weight_kg)} kg`,
+            value: `${formatMeasurement(weightData.weight.weight_kg)} kg`,
           },
         ]
       : [],

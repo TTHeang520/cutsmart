@@ -15,7 +15,7 @@ import { addDays, getToday, getWeekDates } from "../utils/dateUtils";
 import { cachePlan, fetchLatestPlan, readCachedPlan } from "../utils/latestPlan";
 import { getGoalLabel } from "../utils/planRules";
 import { usePreferences } from "../utils/preferences";
-import { getWeightStats } from "../utils/weightUtils";
+import { formatMeasurement, getWeightStats } from "../utils/weightUtils";
 import "../styles/goals.css";
 
 const macros = [
@@ -334,9 +334,9 @@ function WeightCard({ plan, weights, onRetry }) {
       >
         <div className="goal-weight">
           <p className="goal-weight-now">
-            <strong>{formatNumber(stats.latestWeight)}</strong> kg
+            <strong>{formatMeasurement(stats.latestWeight)}</strong> kg
             <span>
-              {Math.abs(change) < 0.05 ? "No change" : `${change > 0 ? "+" : "−"}${formatNumber(Math.abs(change))} kg`} this journey
+              {Math.abs(change) < 0.005 ? "No change" : `${change > 0 ? "+" : "−"}${formatMeasurement(Math.abs(change))} kg`} this journey
             </span>
           </p>
           <WeightLineChart
@@ -350,7 +350,7 @@ function WeightCard({ plan, weights, onRetry }) {
           {entries.length > 0 && (
             <p className="goal-weight-range">
               <span>{formatShortDate(entries[0].logged_date)}</span>
-              {plan.goal !== "maintain" && <span>Target {formatNumber(stats.targetWeight)} kg</span>}
+              {plan.goal !== "maintain" && <span>Target {formatMeasurement(stats.targetWeight)} kg</span>}
               {entries[0].logged_date !== entries.at(-1).logged_date && <span>{formatShortDate(entries.at(-1).logged_date)}</span>}
             </p>
           )}

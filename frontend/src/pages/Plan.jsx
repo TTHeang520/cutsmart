@@ -10,6 +10,7 @@ import StatusBanner from "../components/ui/StatusBanner";
 import { getEnergySummary, getPlanTheme } from "../data/planThemes";
 import { apiFetch, clearLocalAccountData } from "../utils/api";
 import { getToday } from "../utils/dateUtils";
+import { formatMeasurement } from "../utils/weightUtils";
 import { cachePlan, fetchLatestPlan, readCachedPlan } from "../utils/latestPlan";
 import {
   getGoalLabel,
@@ -526,7 +527,7 @@ function StepContent({ currentStep, formData, estimate, onChange, onStep }) {
                 goal === "bulk"
                   ? "Choose a weight above your current weight."
                   : lowestTarget
-                    ? `For ${formatNumber(formData.height_cm)} cm, the lowest healthy target is ${formatNumber(lowestTarget)} kg.`
+                    ? `For ${formatMeasurement(formData.height_cm)} cm, the lowest healthy target is ${formatMeasurement(lowestTarget)} kg.`
                     : ""
               }
             />
@@ -809,7 +810,7 @@ function PlanNumbers({ plan }) {
       <Facts items={[
         [energy.label, energy.value],
         ["Timeline", goal === "maintain" ? "Ongoing" : `About ${formatWeeks(plan.recommended_timeline_weeks)}`],
-        goal !== "maintain" && ["Weight", `${formatNumber(plan.current_weight_kg)} → ${formatNumber(plan.target_weight_kg)} kg`],
+        goal !== "maintain" && ["Weight", `${formatMeasurement(plan.current_weight_kg)} → ${formatMeasurement(plan.target_weight_kg)} kg`],
         goal !== "maintain" && [
           "Expected change",
           `${weeklyChange > 0 ? "+" : weeklyChange < 0 ? "−" : ""}${formatNumber(Math.abs(weeklyChange), 2)} kg a week`,
@@ -876,7 +877,7 @@ function CalculationDetails({ plan }) {
         ]} />
         {referenceWeight && referenceWeight !== plan.current_weight_kg && (
           <p className="goal-help">
-            Protein is based on {formatNumber(referenceWeight)} kg, a reference weight for your height.
+            Protein is based on {formatMeasurement(referenceWeight)} kg, a reference weight for your height.
           </p>
         )}
         <p className="goal-help">These numbers are estimates, not medical advice.</p>
@@ -1025,11 +1026,11 @@ function getTargetProblem(formData) {
   const current = Number(formData.current_weight_kg);
 
   if (formData.goal === "bulk") {
-    return target <= current ? `Your target must be higher than your current weight (${formatNumber(current)} kg).` : "";
+    return target <= current ? `Your target must be higher than your current weight (${formatMeasurement(current)} kg).` : "";
   }
 
   if (target >= current) {
-    return `Your target must be lower than your current weight (${formatNumber(current)} kg).`;
+    return `Your target must be lower than your current weight (${formatMeasurement(current)} kg).`;
   }
 
   return target / (Number(formData.height_cm) / 100) ** 2 < MIN_TARGET_BMI
