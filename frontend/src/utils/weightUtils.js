@@ -1,5 +1,11 @@
 import { addDays } from "./dateUtils.js";
 
+// Weights and heights: show what the user typed, up to 2 decimals (67.75, 67.8, 67).
+// Many scales show 2 decimals, so rounding to 1 would make a typed 67.75 look like 67.8.
+export function formatMeasurement(value) {
+  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
 export function getStartWeight({ weights = [], plan = null, journey = null } = {}) {
   return toNumber(journey?.initial_weight_kg ?? plan?.current_weight_kg ?? getChartData(weights)[0]?.weight_kg);
 }

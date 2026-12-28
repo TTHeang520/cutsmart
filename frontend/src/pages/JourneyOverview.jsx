@@ -3,7 +3,7 @@ import { parseServerTimestamp } from "../utils/dateUtils";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import WeightLineChart from "../components/WeightLineChart";
-import { getWeightStats } from "../utils/weightUtils";
+import { formatMeasurement, getWeightStats } from "../utils/weightUtils";
 import { getEnergySummary } from "../data/planThemes";
 import { getGoalLabel } from "../utils/planRules";
 
@@ -401,7 +401,7 @@ function formatKg(value) {
     return "—";
   }
 
-  return `${formatNumber(value)} kg`;
+  return `${formatMeasurement(value)} kg`;
 }
 
 function formatChange(value) {
@@ -409,7 +409,7 @@ function formatChange(value) {
     return "—";
   }
 
-  return Math.abs(value) < 0.05 ? "No change" : `${value > 0 ? "+" : "−"}${formatKg(Math.abs(value))}`;
+  return Math.abs(value) < 0.005 ? "No change" : `${value > 0 ? "+" : "−"}${formatKg(Math.abs(value))}`;
 }
 
 function formatDate(value) {

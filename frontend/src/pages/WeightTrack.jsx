@@ -12,7 +12,7 @@ import StatusBanner from "../components/ui/StatusBanner";
 import { apiFetch, API_BASE_URL } from "../utils/api";
 import { getToday } from "../utils/dateUtils";
 import { useLatestPlan } from "../utils/latestPlan";
-import { getRangeStats, getWeightStats } from "../utils/weightUtils";
+import { formatMeasurement, getRangeStats, getWeightStats } from "../utils/weightUtils";
 import "../styles/trackers.css";
 import { getErrorText, useServerData } from "../utils/useServerData";
 
@@ -356,7 +356,7 @@ function WeightEntry({ entry, previousEntry, isEditing, onEdit, onDelete }) {
 }
 
 function formatWeight(value) {
-  return value === null || value === undefined ? "--" : `${formatNumber(value)} kg`;
+  return value === null || value === undefined ? "--" : `${formatMeasurement(value)} kg`;
 }
 
 function formatChange(value) {
@@ -365,7 +365,7 @@ function formatChange(value) {
   }
 
   const sign = value > 0 ? "+" : value < 0 ? "−" : "";
-  return `${sign}${formatNumber(Math.abs(value))} kg`;
+  return `${sign}${formatMeasurement(Math.abs(value))} kg`;
 }
 
 function formatLongDate(dateString) {
@@ -378,12 +378,6 @@ function formatLongDate(dateString) {
 }
 
 // fetch() rejects with a TypeError when the server can't be reached.
-function formatNumber(value) {
-  return Number(value || 0).toLocaleString(undefined, {
-    maximumFractionDigits: 1,
-  });
-}
-
 async function fetchWeightHistory(userId) {
   const response = await apiFetch(`${API_BASE_URL}/api/weights/history/${userId}`);
   const data = await response.json().catch(() => ({

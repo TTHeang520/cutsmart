@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { addDays } from "../utils/dateUtils";
+import { formatMeasurement } from "../utils/weightUtils";
 import "../styles/goals.css";
 
 const DAY_MS = 86400000;
@@ -94,9 +95,9 @@ function WeightLineChart({
       )}
       {!compact && (
         <div className="weight-chart-y-axis">
-          <span>{formatNumber(max)} kg</span>
-          <span>{formatNumber((max + min) / 2)} kg</span>
-          <span>{formatNumber(min)} kg</span>
+          <span>{formatMeasurement(max)} kg</span>
+          <span>{formatMeasurement((max + min) / 2)} kg</span>
+          <span>{formatMeasurement(min)} kg</span>
         </div>
       )}
       <svg
@@ -147,10 +148,10 @@ function WeightLineChart({
               <circle cx={point.x} cy={point.y} r={compact ? "5" : "7"} />
               <g className="weight-chart-tooltip" transform={`translate(${point.tooltipX} ${point.tooltipY})`}>
                 <rect width="116" height="42" rx="12" />
-                <text x="58" y="17">{formatNumber(point.value)} kg</text>
+                <text x="58" y="17">{formatMeasurement(point.value)} kg</text>
                 <text x="58" y="32">{formatShortDate(point.entry.logged_date)}</text>
               </g>
-              <title>{`${formatNumber(point.value)} kg on ${formatShortDate(point.entry.logged_date)}`}</title>
+              <title>{`${formatMeasurement(point.value)} kg on ${formatShortDate(point.entry.logged_date)}`}</title>
             </g>
           ))}
         </g>
@@ -186,16 +187,16 @@ function getAxisDates(firstDate, totalDays) {
 function getSummary(entries) {
   const first = entries[0];
   const last = entries[entries.length - 1];
-  const latest = `${formatNumber(last.weight_kg)} kg on ${formatShortDate(last.logged_date)}`;
+  const latest = `${formatMeasurement(last.weight_kg)} kg on ${formatShortDate(last.logged_date)}`;
 
   if (entries.length === 1) {
     return `${latest}.`;
   }
 
   const change = Number(last.weight_kg) - Number(first.weight_kg);
-  const trend = Math.abs(change) < 0.05
+  const trend = Math.abs(change) < 0.005
     ? "no change"
-    : `${change > 0 ? "up" : "down"} ${formatNumber(Math.abs(change))} kg`;
+    : `${change > 0 ? "up" : "down"} ${formatMeasurement(Math.abs(change))} kg`;
 
   return `${latest}, ${trend} since ${formatShortDate(first.logged_date)}.`;
 }
@@ -223,14 +224,5 @@ function formatShortDate(dateString) {
   });
 }
 
-function formatNumber(value) {
-  if (value === null || value === undefined || value === "") {
-    return "-";
-  }
-
-  return Number(value).toLocaleString(undefined, {
-    maximumFractionDigits: 1,
-  });
-}
 
 export default WeightLineChart;

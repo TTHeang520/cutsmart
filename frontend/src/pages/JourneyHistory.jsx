@@ -3,7 +3,7 @@ import { useLatestPlan } from "../utils/latestPlan";
 import { parseServerTimestamp } from "../utils/dateUtils";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { getWeightStats } from "../utils/weightUtils";
+import { formatMeasurement, getWeightStats } from "../utils/weightUtils";
 import { getGoalLabel } from "../utils/planRules";
 
 function JourneyHistory() {
@@ -188,11 +188,11 @@ function CurrentJourneyCard({ journey, latestPlan, weightHistory }) {
         <JourneyStat label="Started" value={formatDate(journey.started_at)} icon="▦" />
         <JourneyStat
           label="Weight"
-          value={isMaintain ? `Around ${formatNumber(stats.targetWeight)} kg` : (
+          value={isMaintain ? `Around ${formatMeasurement(stats.targetWeight)} kg` : (
             <>
-              {formatNumber(stats.startWeight)} kg
+              {formatMeasurement(stats.startWeight)} kg
               <span className="journey-arrow">→</span>
-              <span className="journey-target-value">{formatNumber(stats.targetWeight)} kg</span>
+              <span className="journey-target-value">{formatMeasurement(stats.targetWeight)} kg</span>
             </>
           )}
         />
@@ -207,7 +207,7 @@ function CurrentJourneyCard({ journey, latestPlan, weightHistory }) {
         />
         <JourneyStat
           label="Target"
-          value={<span className="journey-target-value">{formatNumber(stats.targetWeight)} kg</span>}
+          value={<span className="journey-target-value">{formatMeasurement(stats.targetWeight)} kg</span>}
           detail={formatActiveTimeline(journey.started_at)}
         />
       </div>
@@ -240,8 +240,8 @@ function ArchivedJourneyCard({ journey, displayNumber }) {
             label="Weight"
             value={
               journey.goal === "maintain"
-                ? `Around ${formatNumber(journey.target_weight_kg)} kg`
-                : `${formatNumber(journey.initial_weight_kg)} kg → ${formatNumber(journey.target_weight_kg)} kg`
+                ? `Around ${formatMeasurement(journey.target_weight_kg)} kg`
+                : `${formatMeasurement(journey.initial_weight_kg)} kg → ${formatMeasurement(journey.target_weight_kg)} kg`
             }
           />
           <JourneyStat label="Status" value={formatLabel(journey.status)} />
