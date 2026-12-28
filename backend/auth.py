@@ -8,7 +8,12 @@ from flask import g, request
 from database import get_db_connection
 
 COOKIE_NAME = "cutsmart_session"
+# "Keep me logged in" ticked (the default): 30 days, renewed while the app is used.
+REMEMBER_SECONDS = 30 * 24 * 60 * 60
+# Unticked (e.g. a shared computer): 8 hours, never renewed, cookie ends with the browser.
 SESSION_SECONDS = 8 * 60 * 60
+# A remembered session is renewed at most once a day, so most requests write nothing.
+RENEW_AFTER_SECONDS = 24 * 60 * 60
 
 
 def init_auth(app):
@@ -17,8 +22,13 @@ def init_auth(app):
             token_hash TEXT PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id),
             csrf_token TEXT NOT NULL,
-            expires_at INTEGER NOT NULL
+            expires_at INTEGER NOT NULL,
+            remember INTEGER NOT NULL DEFAULT 0
         )""")
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(auth_sessions)")}
+        if "remember" not in columns:
+            # Sessions from before v1.2 keep their 8-hour, non-renewing behaviour.
+            connection.execute("ALTER TABLE auth_sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 0")
     connection.close()
     connection = get_db_connection()
     try:
@@ -76,9 +86,41 @@ def init_auth(app):
         for value in supplied:
             if str(value) != str(g.user_id):
                 return {"success": False, "message": "Access denied"}, 403
+        # Only a request that passed every check renews the login.
+        if row["remember"] and request.endpoint != "logout":
+            renew_session(row, token)
+
+    @app.after_request
+    def send_renewed_cookie(response):
+        token = g.pop("renewed_token", None)
+        if token:
+            set_session_cookie(app, response, token, remember=True)
+        return response
 
 
-def issue_session(user_id):
+def set_session_cookie(app, response, token, remember):
+    """A remembered login gets a 30-day cookie; otherwise it ends when the browser closes."""
+    response.set_cookie(COOKIE_NAME, token, max_age=REMEMBER_SECONDS if remember else None,
+                        httponly=True, secure=app.config["SESSION_COOKIE_SECURE"],
+                        samesite="Lax", path="/")
+
+
+def renew_session(row, token):
+    """Push a remembered session's expiry 30 days ahead, at most once a day."""
+    now = int(time.time())
+    if row["expires_at"] - now > REMEMBER_SECONDS - RENEW_AFTER_SECONDS:
+        return
+    connection = get_db_connection()
+    try:
+        connection.execute("UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?",
+                           (now + REMEMBER_SECONDS, row["token_hash"]))
+        connection.commit()
+    finally:
+        connection.close()
+    g.renewed_token = token
+
+
+def issue_session(user_id, remember=True):
     token = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(32)
     connection = get_db_connection()
@@ -87,9 +129,12 @@ def issue_session(user_id):
         old = request.cookies.get(COOKIE_NAME, "")
         connection.execute("DELETE FROM auth_sessions WHERE token_hash = ?",
                            (hashlib.sha256(old.encode()).hexdigest(),))
-        connection.execute("INSERT INTO auth_sessions VALUES (?, ?, ?, ?)",
-                           (hashlib.sha256(token.encode()).hexdigest(), user_id,
-                            csrf, int(time.time()) + SESSION_SECONDS))
+        lifetime = REMEMBER_SECONDS if remember else SESSION_SECONDS
+        connection.execute(
+            "INSERT INTO auth_sessions (token_hash, user_id, csrf_token, expires_at, remember) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (hashlib.sha256(token.encode()).hexdigest(), user_id,
+             csrf, int(time.time()) + lifetime, int(remember)))
         connection.commit()
     finally:
         connection.close()

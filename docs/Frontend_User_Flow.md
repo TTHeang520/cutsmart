@@ -18,7 +18,9 @@ collect answers, show results and give early hints.
 
 ## Getting started
 
-1. **Register / log in.** Logged-in users skip straight to the dashboard.
+1. **Register / log in.** Logged-in users skip straight to the dashboard. "Keep me logged in"
+   (ticked by default) keeps the login for 30 days and renews it while the app is used; untick it on a
+   shared computer (8 hours, ends when the browser closes).
 2. **Welcome page** (users without a plan) lists four steps: choose to lose weight,
    maintain or build muscle; calculate a daily calorie target; log food, workouts and
    weight; track progress. "Create My Plan" opens the plan wizard.

@@ -7,7 +7,7 @@ import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 
 from flask import Flask, request, send_from_directory, g, make_response
-from auth import init_auth, issue_session, COOKIE_NAME, SESSION_SECONDS
+from auth import init_auth, issue_session, set_session_cookie, COOKIE_NAME
 from database import get_db_connection
 from database import init_db, create_user, get_user_from_email, get_active_journey, start_new_journey, save_user_plan, get_latest_user_plan, save_weight_log, get_weight_history, get_weight_by_date, get_latest_weight, get_weight_entry, get_journey_start_date, update_weight_log, delete_weight_log, save_food_log, get_food_history, get_food_logs_by_date, update_food_log, delete_food_log, save_exercise_log, get_exercise_history, get_exercise_logs_by_date, update_exercise_log, delete_exercise_log, get_user_journeys, get_journey_for_user, get_plans_by_journey, get_food_entry, update_food_photo_path, get_daily_activity, get_user_preferences, set_track_macros
 from nutrition_rules import assess_plan
@@ -319,6 +319,10 @@ def login():
 
     email = data.get("email")
     password = data.get("password")
+    remember = data.get("remember", True)
+
+    if not isinstance(remember, bool):
+        return {"success": False, "message": "remember must be true or false"}, 400
 
     if not all(isinstance(value, str) and value.strip() for value in (email, password)):
         return {
@@ -342,7 +346,7 @@ def login():
             "message": "Invalid email or password"
         }, 401
 
-    token, csrf = issue_session(user[0])
+    token, csrf = issue_session(user[0], remember)
     response = make_response({
         "success": True,
         "csrf_token": csrf,
@@ -353,9 +357,7 @@ def login():
             "email": user[2]
         }
     })
-    response.set_cookie(COOKIE_NAME, token, max_age=SESSION_SECONDS,
-                        httponly=True, secure=app.config["SESSION_COOKIE_SECURE"],
-                        samesite="Lax", path="/")
+    set_session_cookie(app, response, token, remember)
     return response
 
 
